@@ -6,6 +6,12 @@
   color: #262626;
 }
 
+.chat-page.is-workspace {
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+}
+
 .chat-left {
   width: 224px;
   display: flex;
@@ -62,6 +68,7 @@
 
 .chat-history-wrapper {
   flex: 1;
+  min-height: 0;
   position: relative;
   overflow: hidden;
   background: #fff;
@@ -223,28 +230,45 @@
 </style>
 
 <template>
-  <div class="chat-page">
-    <!-- 左侧对话列表 -->
-      <div :class="['chat-left', { 'is-wide': isNonChineseLocale }]">
-        <div class="chat-toolbar">
-          <div class="toolbar-title">
-            <svg-icon name="chat-plus" size="16"></svg-icon>
-            <span>{{ t('title_conversation') }}</span>
+  <div class="chat-page" :class="{ 'is-workspace': isCustomerLayout }">
+    <ConversationLayout :enabled="isCustomerLayout" @new-chat="openNewChat" @resize="chatListRef?.refresh()">
+      <template #legacy-sidebar>
+        <div :class="['chat-left', { 'is-wide': isNonChineseLocale }]">
+          <div class="chat-toolbar">
+            <div class="toolbar-title">
+              <svg-icon name="chat-plus" size="16"></svg-icon>
+              <span>{{ t('title_conversation') }}</span>
+            </div>
+            <a-button type="primary" @click="openNewChat">
+              <PlusOutlined /> {{ t('btn_new_chat') }}
+            </a-button>
           </div>
-          <a-button type="primary" @click="openNewChat">
-            <PlusOutlined /> {{ t('btn_new_chat') }}
-          </a-button>
-        </div>
 
-        <div class="chat-history-wrapper">
-          <ChatList
-            :list="myChatList"
-            :active="dialogue_id"
-            @openChat="handleOpenChat"
-            @onScrollEnd="onChatListScrollEnd"
-          />
+          <div class="chat-history-wrapper">
+            <ChatList
+              :list="myChatList"
+              :active="dialogue_id"
+              @openChat="handleOpenChat"
+              @onScrollEnd="onChatListScrollEnd"
+            />
+          </div>
         </div>
-      </div>
+      </template>
+      <template #sidebar>
+        <div class="chat-history-wrapper">
+          <ChatList ref="chatListRef" :list="myChatList" :active="dialogue_id" @openChat="handleOpenChat" @onScrollEnd="onChatListScrollEnd" />
+        </div>
+      </template>
+      <template #header>
+        <ConversationBar
+          v-if="!showEmptyState && !isChatSwitching && showConversationKnowledgeBar"
+          :title="activeChatTitle"
+          :primaryLibrary="primaryLibrary"
+          :extraLibraryCount="extraLibraryCount"
+          :libraries="selectedLibraryRows"
+          @openLibrary="openKnowledgeDetail"
+        />
+      </template>
 
       <!-- 中间对话区 -->
       <div class="chat-main" :class="{ 'is-empty': showEmptyState }">
@@ -276,7 +300,7 @@
         <!-- 有消息时展示消息列表 -->
         <template v-else>
           <ConversationBar
-            v-if="showConversationKnowledgeBar"
+            v-if="!isCustomerLayout && showConversationKnowledgeBar"
             :title="activeChatTitle"
             :primaryLibrary="primaryLibrary"
             :extraLibraryCount="extraLibraryCount"
@@ -324,6 +348,7 @@
         </div>
       </div>
 
+    </ConversationLayout>
       <SkillDrawer
         :open="skillDrawerOpen"
         @close="onCloseSkillDrawer"
@@ -344,6 +369,9 @@
 <script setup>
 import { generateRandomId } from '@/utils/index'
 import { ref, computed, onMounted, watch, onUnmounted, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
+import { isCustomerServiceClawbotRoute } from '@/utils/clawbot-layout'
+import ConversationLayout from '@/views/customer-service/chat/components/conversation-layout.vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from '@/hooks/web/useI18n'
 import { useClawbotChatStore } from '@/stores/modules/clawbot-chat'
@@ -367,6 +395,9 @@ import { checkChatRequestPermission } from '@/api/robot/index'
 
 const { t } = useI18n('views.clawbot.chat.index')
 const { t: robotTestT } = useI18n('views.robot.robot-test.index')
+const route = useRoute()
+const isCustomerLayout = computed(() => isCustomerServiceClawbotRoute(route))
+const chatListRef = ref(null)
 const chatStore = useClawbotChatStore()
 const clawbotStore = useClawbotStore()
 const localeStore = useLocaleStore()

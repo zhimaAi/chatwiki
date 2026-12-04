@@ -144,7 +144,7 @@ func SaveRobotMsg(in *ChatInParam, out *ChatOutParam) pipeline.PipeResult {
 
 // SaveRobotChatCache save robot chat cache
 func SaveRobotChatCache(in *ChatInParam, out *ChatOutParam) pipeline.PipeResult {
-	if in.saveRobotChatCache {
+	if in.saveRobotChatCache && !common.HasDynamicPromptVariable(in.params.Robot) {
 		_ = common.SetRobotMessageCache(in.params.Robot[`robot_key`], in.params.Question, cast.ToString(out.aiMsgId), in.params.Robot[`cache_config`])
 	}
 	return pipeline.PipeContinue

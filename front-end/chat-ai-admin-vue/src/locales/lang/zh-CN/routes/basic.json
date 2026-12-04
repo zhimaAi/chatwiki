@@ -40,6 +40,7 @@
   "sensitive_word_management": "敏感词管理",
   "prompt_template_library": "提示词模板库",
   "official_account_management": "公众号管理",
+  "error_query": "错误查询",
   "ai_extract_faq": "AI提取FAQ",
   "real_time_chat": "实时会话",
   "database": "数据库",

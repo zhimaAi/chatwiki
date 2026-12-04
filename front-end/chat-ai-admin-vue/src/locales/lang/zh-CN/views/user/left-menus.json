@@ -11,5 +11,6 @@
   "client_download": "客户端下载",
   "sensitive_word_management": "敏感词管理",
   "prompt_template_library": "提示词模板库",
-  "official_account_management": "公众号管理"
+  "official_account_management": "公众号管理",
+  "error_query": "错误查询"
 }

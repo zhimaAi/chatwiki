@@ -93,6 +93,17 @@ const (
 	ModelErrStreamRead
 )
 
+func withModelChatReplyErrorCode(err error, stage ModelErrStage) error {
+	switch stage {
+	case ModelErrPrecheck:
+		return WithChatReplyErrorCode(err, ChatReplyErrModelPrecheck)
+	case ModelErrProvider, ModelErrStreamRead:
+		return WithChatReplyErrorCode(err, ChatReplyErrModelInfer)
+	default:
+		return err
+	}
+}
+
 func logModelError(lang string, adminUserId, modelConfigId int, useModel string, robot msql.Params, errMsg string) {
 	config, err := GetModelConfigInfo(modelConfigId, adminUserId)
 	if err != nil || len(config) == 0 {

@@ -32,7 +32,7 @@
           <component :is="Component" :key="String(route.name) + ':' + robotId" />
         </BusinessContext>
         <a-empty v-else-if="isBusinessPage && robotStatus === 'empty'" :description="t('empty_robot')" />
-        <component :is="Component" v-else-if="route.meta.customerServiceMenuKey === 'skill'" @switch-agent="sidebar?.openRobotSelector()" @robot-created="handleRobotCreated" />
+        <component :is="Component" v-else-if="route.meta.customerServiceMenuKey === 'skill'" @switch-agent="sidebar?.openRobotSelector()" />
         <component :is="Component" v-else-if="!isBusinessPage" />
       </router-view>
     </main>

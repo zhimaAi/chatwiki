@@ -3,9 +3,8 @@
     <aside v-if="!collapsed" class="document-groups" :style="{ width: `${groupWidth}px` }">
       <div class="groups-heading"><button type="button" class="icon-button" :aria-label="commonT('document_collapse_groups')" @click="emit('toggle-groups')"><img :src="icons.collapse" alt="" /></button><h2>{{ t('label_knowledge_group') }}</h2><button type="button" class="icon-button" :aria-label="t('tooltip_create_group')" @click="emit('group-action', { key: 'add' })"><img :src="icons.addGroup" alt="" /></button></div>
       <a-input v-model:value="groupSearch" class="group-search" :placeholder="t('ph_search_group')" :aria-label="t('ph_search_group')" allow-clear><template #prefix><img :src="icons.search" alt="" /></template></a-input>
-      <Draggable :model-value="filteredGroups" item-key="id" handle=".group-drag" :disabled="!!groupSearch" :move="checkGroupMove" class="document-group-list" @update:model-value="emit('reorder-groups', $event)">
-        <template #item="{ element }"><div class="document-group-row" :class="{ active: String(element.id) === String(groupId) }"><button type="button" class="group-select" :aria-pressed="String(element.id) === String(groupId)" @click="chooseGroup(element)"><span>{{ element.group_name }}</span><span class="group-count">{{ element.total || 0 }}</span></button><span v-if="element.id > 0" class="group-drag" :title="t('btn_rename')"><svg-icon name="drag" /></span><a-dropdown v-if="element.id > 0" :trigger="['click']"><button class="group-more icon-button" type="button" :aria-label="element.group_name"><img :src="icons.more" alt="" /></button><template #overlay><a-menu @click="({ key }) => emit('group-action', { key, record: element })"><a-menu-item key="rename">{{ t('btn_rename') }}</a-menu-item><a-menu-item key="delete">{{ t('btn_delete') }}</a-menu-item></a-menu></template></a-dropdown></div></template>
-      </Draggable>
+      <LibraryGroupTree class="document-group-list" :groups="groups" :group-id="groupId" :library-id="libraryId" :group-type="1" :search="groupSearch" :readonly="readonly"
+        @select="chooseGroup" @action="emit('group-action', $event)" @move="emit('move-group', $event)" />
       <div class="group-width-handle" @mousedown="emit('resize-groups', $event)" />
     </aside>
     <main class="document-workspace-main">
@@ -13,9 +12,10 @@
         <div class="document-toolbar-title">
           <a-popover v-if="collapsed" placement="bottomLeft" :trigger="['hover', 'focus']" overlay-class-name="workspace-document-group-popover">
             <button class="icon-button expand-groups" type="button" :aria-label="commonT('document_expand_groups')" @click="emit('toggle-groups')"><img :src="icons.collapse" alt="" /></button>
-            <template #content><div class="collapsed-group-list"><button v-for="group in groups" :key="group.id" type="button" :class="{ active: String(group.id) === String(groupId) }" @click="chooseGroup(group)"><span>{{ group.group_name }}</span><span>{{ group.total || 0 }}</span></button></div></template>
+            <template #content><LibraryGroupTree class="collapsed-group-list" :groups="groups" :group-id="groupId" :library-id="libraryId"
+              :group-type="1" readonly @select="chooseGroup" /></template>
           </a-popover>
-          <h2 :title="currentGroup?.group_name">{{ currentGroup?.group_name || t('label_all_groups') }}</h2>
+          <h2 :title="currentGroup?.group_path || currentGroup?.group_name">{{ currentGroup?.group_path || currentGroup?.group_name || t('label_all_groups') }}</h2>
           <template v-if="collapsed"><span class="learning-summary" v-if="counts.learned_count">{{ metricLabel('status_learned') }} {{ counts.learned_count }}</span><span class="learning-summary" v-if="counts.learned_err_count">{{ metricLabel('status_learn_failed') }} {{ counts.learned_err_count }}</span></template>
         </div>
         <div class="document-toolbar-controls">
@@ -42,7 +42,7 @@
       <div v-else class="workspace-document-cards"><a-spin :spinning="loading"><div v-if="cardItems.length" class="document-card-grid"><article v-for="item in cardItems" :key="`${item.kind}-${item.record.id}`" class="document-card" :class="{ 'group-card': item.kind === 'group' }">
         <button type="button" class="document-card-open" :title="item.record.group_name || item.record.file_name || item.record.doc_url" @click="item.kind === 'group' ? chooseGroup(item.record) : action('preview', item.record)"><span class="document-card-thumbnail" :class="{ placeholder: !cover(item.record) && item.kind !== 'group' }"><img v-if="item.kind === 'group'" class="folder-image" :src="icons.folder" alt="" /><img v-else class="file-cover" :src="cover(item.record) || defaultCover" alt="" @error="useDefaultCover" /><DocumentStatus v-if="item.kind !== 'group' && Number(item.record.status) !== 2" :record="item.record" card /></span><span class="document-card-name">{{ item.record.group_name || item.record.file_name || item.record.doc_url }}</span></button>
         <div class="document-card-footer"><span v-if="item.kind === 'group'">{{ commonT('document_group_total', { total: item.record.total || 0 }) }}</span><span v-else class="document-file-extension"><img v-if="fileIcon(item.record)" :src="fileIcon(item.record)" alt="" /><svg-icon v-else name="file_ext" />{{ item.record.file_ext || '--' }}</span><span>{{ cardDate(item.record.update_time || item.record.last_update) }}</span></div>
-        <DocumentActions v-if="item.kind === 'file'" :record="item.record" card @action="emit('action', $event)" /><a-dropdown v-else :trigger="['click']"><button type="button" class="document-group-card-more icon-button" :aria-label="item.record.group_name"><img :src="icons.cardMore" alt="" /></button><template #overlay><a-menu @click="({ key }) => emit('group-action', { key, record: item.record })"><a-menu-item key="rename">{{ t('btn_rename') }}</a-menu-item><a-menu-item key="delete">{{ t('btn_delete') }}</a-menu-item></a-menu></template></a-dropdown>
+        <DocumentActions v-if="item.kind === 'file'" :record="item.record" card @action="emit('action', $event)" /><a-dropdown v-else-if="!readonly && Number(item.record.id) > 0" :trigger="['click']"><button type="button" class="document-group-card-more icon-button" :aria-label="item.record.group_name"><img :src="icons.cardMore" alt="" /></button><template #overlay><a-menu @click="({ key }) => emit('group-action', { key, record: item.record })"><a-menu-item key="rename">{{ t('btn_rename') }}</a-menu-item><a-menu-item key="edit">{{ groupT('title_edit_group') }}</a-menu-item><a-menu-item v-if="!Number(item.record.parent_id)" key="add-child">{{ groupT('title_create_subgroup') }}</a-menu-item><a-menu-item key="delete">{{ t('btn_delete') }}</a-menu-item></a-menu></template></a-dropdown>
       </article></div><a-empty v-else :description="t('empty_no_doc')" /></a-spin></div>
       <footer class="workspace-document-pagination"><span>{{ commonT('document_total', { total: pagination.total || 0 }) }}</span><a-pagination :current="pagination.page" :page-size="pagination.size" :total="pagination.total" :page-size-options="['10', '20', '50', '100']" show-size-changer @change="changePage" /></footer>
     </main>
@@ -51,7 +51,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import Draggable from 'vuedraggable'
+import LibraryGroupTree from './library-group-tree.vue'
 import dayjs from 'dayjs'
 import { useI18n } from '@/hooks/web/useI18n'
 import icons, { fileIcons } from './workspace-document-icons'
@@ -66,8 +66,9 @@ const props = defineProps({
   fileName: String, status: { type: String, default: '' }, statusOptions: { type: Array, default: () => [] },
   viewMode: { type: String, default: 'list' }, libraryId: { type: [Number, String], required: true }, loading: Boolean, readonly: Boolean, updateFrequency: { type: Function, required: true }
 })
-const emit = defineEmits(['toggle-groups', 'resize-groups', 'reorder-groups', 'group-action', 'select-group', 'update:fileName', 'update:status', 'search', 'view-change', 'metadata', 'add', 'action', 'sort', 'page-change'])
+const emit = defineEmits(['toggle-groups', 'resize-groups', 'move-group', 'group-action', 'select-group', 'update:fileName', 'update:status', 'search', 'view-change', 'metadata', 'add', 'action', 'sort', 'page-change'])
 const { t } = useI18n('views.library.library-details.knowledge-document')
+const { t: groupT } = useI18n('views.library.library-details.qa-knowledge-document.components.add-group')
 const { t: commonT } = useI18n('views.customer-service.index')
 const groupSearch = ref('')
 const addOpen = ref(false)
@@ -75,7 +76,6 @@ const tableBox = ref(null)
 const hostWidth = ref(0)
 const { scrollY } = useTableScroll(tableBox, () => props.viewMode === 'list')
 const currentGroup = computed(() => props.groups.find(group => String(group.id) === String(props.groupId)))
-const filteredGroups = computed(() => props.groups.filter(group => String(group.group_name).toLowerCase().includes(groupSearch.value.trim().toLowerCase())))
 const addEntries = computed(() => [
   { key: 1, icon: icons.upload, title: 'menu_local_doc', description: 'menu_local_doc_desc' },
   { key: 2, icon: icons.online, title: 'menu_online_data', description: 'menu_online_data_desc' },
@@ -83,7 +83,9 @@ const addEntries = computed(() => [
   { key: 4, icon: icons.feishu, title: 'menu_feishu', description: 'menu_feishu_desc' }
 ])
 const cardItems = computed(() => [
-  ...(Number(props.groupId) === -1 && !props.fileName && !props.status ? props.groups.filter(group => Number(group.id) > 0).map(record => ({ kind: 'group', record })) : []),
+  ...(!props.fileName && !props.status ? props.groups.filter(group =>
+    Number(group.id) > 0 && Number(group.parent_id || 0) === Math.max(0, Number(props.groupId)) && Number(props.groupId) !== 0
+  ).map(record => ({ kind: 'group', record })) : []),
   ...displayFiles.value.map(record => ({ kind: 'file', record }))
 ])
 const widthKey = computed(() => `customer_service_document_columns_${props.libraryId}`)
@@ -140,7 +142,6 @@ function sortBy(column) {
   else { localSort.value = { field: '', order: '' }; emit('sort', { field: column.sortField, order }) }
 }
 function chooseGroup(group) { localSort.value = { field: '', order: '' }; emit('select-group', group) }
-function checkGroupMove(event) { return Number(event.draggedContext.element.id) > 0 && Number(event.relatedContext?.element?.id) > 0 }
 function search() { localSort.value = { field: '', order: '' }; emit('search') }
 function addContent(key) { addOpen.value = false; emit('add', { key }) }
 function action(key, record) { emit('action', { key, record }) }
@@ -175,12 +176,6 @@ h2 { min-width: 0; margin: 0; overflow: hidden; color: #080808; font-size: 16px;
 .groups-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; h2 { flex: 1; } }
 .group-search { flex-shrink: 0; height: 32px; margin-bottom: 6px; }
 .document-group-list { flex: 1; min-height: 0; overflow-y: auto; }
-.document-group-row { position: relative; height: 32px; margin-top: 2px; border-radius: 4px; &:first-child { margin-top: 0; } &:hover { background: #f5f5f5; } &.active { color: #146ef5; background: #e8f0fe; } }
-.group-select { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 100%; padding: 0 12px; border: 0; border-radius: inherit; color: inherit; background: transparent; cursor: pointer; span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
-.group-count { color: #ababab; }
-.group-more { position: absolute; top: 4px; right: 4px; display: none; background: #f5f5f5; }
-.group-drag { position: absolute; top: 5px; left: 0; display: none; width: 16px; cursor: grab; }
-.document-group-row:hover, .document-group-row:focus-within { .group-more, .group-drag { display: inline-flex; } &:has(.group-more) .group-count { opacity: 0; } }
 .group-width-handle { position: absolute; top: 0; right: -3px; z-index: 1; width: 6px; height: 100%; cursor: col-resize; }
 .document-workspace-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; padding: 24px 0 24px 24px; }
 .groups-collapsed .document-workspace-main { padding-left: 0; }
@@ -241,6 +236,6 @@ h2 { min-width: 0; margin: 0; overflow: hidden; color: #080808; font-size: 16px;
 .add-entry-icon { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 6px; background: #f5f5f5; }
 .add-entry-description { display: block; margin-top: 2px; color: #5a5a5a; font-size: 12px; line-height: 20px; }
 .workspace-document-group-popover .ant-popover-inner { width: 200px; padding: 8px; }
-.collapsed-group-list { display: flex; flex-direction: column; gap: 2px; max-height: 360px; overflow-y: auto; button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 0 12px; border: 0; border-radius: 4px; color: #5a5a5a; background: #fff; cursor: pointer; &.active, &:hover, &:focus-visible { color: #146ef5; background: #e8f0fe; outline: 0; } } }
+.collapsed-group-list { max-height: 360px; overflow-y: auto; }
 @media (max-width: 560px) { .document-add-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

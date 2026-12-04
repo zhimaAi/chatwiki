@@ -50,11 +50,11 @@ func runClawbotForWorkflow(robotInfo msql.Params, question string, params *work_
 		debugLog: make([]any, 0),
 		cMsgId:   int64(params.CurMsgId),
 	}
-	if err := doApplicationTypeClaw(in, out); err != nil {
+	if err := doApplicationTypeClaw(in, out, false); err != nil {
 		if content, transferred := chatParams.ManualTransfer.Result(); transferred {
 			return content, out.replyContentList, true, nil
 		}
-		return ``, out.replyContentList, false, err
+		return ``, out.replyContentList, false, withAgentChatReplyErrorCode(err)
 	}
 	if out.Error != nil {
 		return ``, out.replyContentList, false, out.Error

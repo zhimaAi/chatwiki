@@ -1,70 +1,95 @@
-<p align="center"><a href="https://Chatwiki.com/"><img src="./imgs/head_image.png" alt="head_image"></a></p>
+<p align="center"><a href="https://chatwiki.com/"><img src="./imgs/en/banner.png" alt="ChatWiki AI agent platform for customer support"></a></p>
 
 <p align="center">
   <a href="./README.md">English</a> |
   <a href="./README_zh.md">简体中文</a> |
-  <a href="./UpdateLog.md">UpdateLog</a> |
-  <a href="https://www.yuque.com/zhimaxiaoshiwangluo/pggco1/ykeoauc4g9k2dwv1">Help Docs</a>
+  <a href="./UpdateLog.md">Changelog</a> |
+  <a href="https://www.yuque.com/zhimaxiaoshiwangluo/pggco1/ykeoauc4g9k2dwv1">Help Documentation</a>
 </p>
 
 ## 🎯 Product Positioning
 
-ChatWiki is a workflow automation platform focused on the WeChat ecosystem, dedicated to making every official account a
-super AI agent. It fully integrates the open capabilities of the official account platform, allowing you to build WeChat
-ecosystem applications through drag-and-drop, enabling features like one-click rewriting of official account articles
-and AI-curated comment replies.
+ChatWiki is an AI agent platform for customer support. It integrates with the WeChat ecosystem, including WeChat
+Channels, and supports Xiaohongshu direct messages, Kuaishou, Messenger, Telegram, LINE, and WhatsApp. It provides
+automatic replies to messages and comments, knowledge base answers, AI assistance for support agents, and human
+handoff. AI handles routine inquiries around the clock, reducing support costs and freeing your team to follow up on
+complex cases.
 
-![product positioning](./imgs/product_positioning.png)
+![ChatWiki customer support platform overview](./imgs/en/product-positioning.png)
 
 ## ✨ Core Features
 
-### 💬 Deep Integration with WeChat Ecosystem
+### 💬 Omnichannel Support
 
-- **Industry First**: Automatic reply to private messages for unverified official accounts, supporting text, voice,
-  images, mini-program cards, video messages, etc.
+- **Automatic replies for unverified WeChat Official Accounts.** An industry first, with support for text, voice
+  messages, images, Mini Program cards, and videos.
 
-- **WeChat Workflows**: Integrates trigger scenarios such as user private messages, comments, follows, unfollows, menu
-  clicks, etc. Supports various processing steps like replying to private messages, tagging fans, generating draft
-  articles, publishing articles, and more.
+- **Channels in China.** Manage inquiries from WeChat Official Account messages and comments, WeChat Mini Programs,
+  WeChat Customer Service, WeCom bots, Feishu bots, DingTalk bots, website chat widgets, and web apps. Connect your own
+  business systems with an API key.
 
-- **Knowledge Base Synchronization**: Supports scraping articles and materials from official accounts to build a
-  knowledge base with one click.
+- **International channels.** Bring Messenger, Telegram, LINE, and WhatsApp conversations into one dashboard and send
+  automatic replies across time zones.
 
-### 🤖 Basic Capabilities
+![Omnichannel support](./imgs/en/omnichannel.png)
 
-- **Workflow Orchestration**: Conversational workflows, plugin workflows, including basic workflow nodes, bidirectional
-  MCP, Agent mode, and user interaction.
+### 🤖 AI-Powered Replies
 
-- **Document Knowledge Base**: Supports URL reading, batch document import, API integration, AI-based segmentation, QA
-  segmentation, parent-child segmentation, and hybrid search.
+- **Document knowledge base.** Import content from URLs, upload documents in batches, or connect through the API.
+  Choose AI-assisted, Q&A, or parent-child chunking and use vector, full-text, or hybrid search to ground answers in
+  company content.
 
-- **QA Knowledge Base**: Automatically extracts QA knowledge from uploaded documents, supports automatic clustering of
-  unknown questions, and summarizes common FAQs from human conversations.
+- **Q&A knowledge base.** Extract question-and-answer pairs from uploaded documents, group unanswered questions
+  automatically, and summarize common FAQs from conversations handled by human agents.
 
-- **Human Handoff**: Handles general user inquiries via bot, while also supporting human staff. Issues that the bot
-  cannot resolve can be escalated to human客服, with multi-agent collaborative assignment.
+- **Reply customization.** Set system prompts, welcome messages, and fallback replies. Configure smart menus to guide
+  customers through the options for each support scenario.
 
-- **Model Support**: Supports over 20 mainstream global models, including DeepSeek R1, doubao pro, qwen max, OpenAI,
-  Claude, etc.
+![AI-powered replies and knowledge bases](./imgs/en/ai-customer-service.png)
 
-### 🌐 More Capabilities
+### 🤖 AI Agent Mode
 
-- **Multiple Deployment Options**: Offers desktop client, supports publishing as a WebApp, and embedding into websites,
-  official accounts/service accounts, wecome staff, WeChat store staff, etc.
+For complex, multi-turn inquiries, agents use their configured personas and knowledge bases to understand the
+conversation, break down requests, and call tools to complete tasks.
 
-- **MCP & API Integration**: Allows integration of external MCP services or publishing workflows as MCP services.
-  Complete OpenAPI interface for easy integration with existing business systems.
+- **Context and planning.** Use the persona and knowledge base to track context across turns, interpret requests, and
+  plan the steps needed to resolve them.
 
-- **Multi-account Permission Management**: Three-tier permission system (admin, editor, viewer) ensures data isolation.
-  IP whitelist and permanent login logs.
+- **Skills.** Equip agents with workflows, plugins, MCP tools, and built-in tools from the Skill menu.
+
+- **Tool calls and workflow execution.** Run workflows and use bidirectional MCP services to look up information and
+  complete multi-step tasks within existing business processes.
+
+![AI agent mode and skills](./imgs/en/agent-customer-service.png)
+
+### 🙋 Human Handoff and Support Workspace
+
+- **Human handoff.** Let bots handle routine inquiries, then assign complex conversations to human agents and
+  coordinate assignments across your support team.
+
+- **Conversation history and feedback.** Review complete conversations, Q&A feedback, and thumbs-up or thumbs-down
+  ratings on bot replies.
+
+- **Analytics.** Filter statistics by date and export the data to measure bot performance.
+
+![Human handoff and support workspace](./imgs/en/human-agent-collaboration.png)
+
+### ⚙️ Platform Capabilities and Integrations
+
+- **Model support.** Use more than 20 popular models, including models from DeepSeek and OpenAI, as well as Doubao Pro,
+  Qwen Max, and Claude.
+
+- **Workflow orchestration.** Build conversational and scheduled workflows with workflow nodes, bidirectional MCP,
+  agent mode, and user interactions. Use them to route inquiries and automate replies.
+
+- **Account permissions.** Isolate access to data with admin, editor, and viewer roles. Configure an IP allowlist and
+  retain login logs indefinitely.
+
+![Platform capabilities and integrations](./imgs/en/system-integration.png)
 
 ## 🛸 UI
 
-- 🌍 **Free Trial URL**: [chatwiki.com](https://chatwiki.com/)
-- 🖼️ **Screenshots**:
-
-<p align="center">   <img src="./imgs/ui_1.png" alt="1" width="49%" />   <img src="./imgs/ui_2.png" alt="2" width="49%" /> </p> 
-<p align="center">   <img src="./imgs/ui_3.png" alt="3" width="49%" />   <img src="./imgs/ui_4.png" alt="4" width="49%" /> </p> 
+- 🌍 [Try ChatWiki for free](https://chatwiki.com/)
 
 ## 🚀 One-Click Deployment
 
@@ -136,17 +161,29 @@ Feel free to contact us for help or to provide suggestions to improve ChatWiki. 
 ---
 For the complete changelog, please click 👉️👉️[UpdateLog.md](./UpdateLog.md)
 
+**2026/12/04**
+
+1.Generic error messages now include error codes so the backend can look up the underlying issue<br/>
+2.Added second-level groups to Q&A and standard knowledge bases<br/>
+3.Bulk imports into Q&A knowledge bases can now match Q&A groups from the source document<br/>
+4.Knowledge base retrieval settings now support returning the corresponding group information<br/>
+5.Chatbot and Agent prompts now support inserting the `openid` system variable<br/>
+6.The sidebar in the redesigned chat interface can now be collapsed<br/>
+7.[STD] Cloud Edition Analytics now supports exporting all statistics<br/>
+8.Data table rows now store their values in JSONB<br/>
+9.Fixed the XLSX file format for data table import failure details<br/>
+
 **2026/11/27**
 
 1.Optimized the K value in the BM25 division algorithm to align the BM25 relevant/irrelevant cutoff with the vector
-search cutoff
+search cutoff<br/>
 2.Fixed workflow HTTP request nodes throwing errors when a JsonBody variable placeholder value contains special
-characters that need escaping
-3.[STD] The API now returns an extra flag field when human handoff is triggered outside handoff hours
-4.Added support for configuring a dedicated Runner container instance for Agent command execution
-5.Added a multimodal filter switch to the chatbot knowledge base only mode
-6.Added a system-level prompt injection guard to Agent bots
-7.Added a script for setting ACL permissions on the runtime directory
+characters that need escaping<br/>
+3.[STD] The API now returns an extra flag field when human handoff is triggered outside handoff hours<br/>
+4.Added support for configuring a dedicated Runner container instance for Agent command execution<br/>
+5.Added a multimodal filter switch to the chatbot knowledge base only mode<br/>
+6.Added a system-level prompt injection guard to Agent bots<br/>
+7.Added a script for setting ACL permissions on the runtime directory<br/>
 
 **2026/11/20**
 
@@ -162,23 +199,6 @@ characters that need escaping
 10.Improved loading performance for the new WebApp and website embeds<br/>
 11.Knowledge base import history now shows why imports failed<br/>
 12.Upgraded Nginx in the Docker image to 1.31.9<br/>
-
-**2026/11/13**
-
-1.[STD] Conversation history now labels replies sent from Xiaohongshu<br/>
-2.Updated how Agent menus work in the new interface<br/>
-3.[STD] Registration can now skip the invitation code by default when configured<br/>
-4.Added an AI tool for optimizing prompts<br/>
-5.Added knowledge base settings to the redesigned knowledge base page<br/>
-6.[STD] Free version: Fixed issues and added guidance on the model management page<br/>
-7.Fixed the public bot configuration API to fall back to the legacy welcome message when no localized version is
-configured<br/>
-8.Removed Neo4j and knowledge graph retrieval logic<br/>
-9.You can now view the corresponding conversation history from Q&A feedback<br/>
-10.Bot names in the new interface now use 13px text and span at most two lines<br/>
-11.Date filters in Analytics now support ranges of up to 31 days<br/>
-12.[STD] Updated AI suggested reply logic in Original Text and Traditional modes<br/>
-13.Alibaba Cloud Model Studio: Replaced `reasoning_effort=none` with a thinking toggle<br/>
 
 ## License
 

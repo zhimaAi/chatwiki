@@ -44,15 +44,13 @@
             </a-form-item>
 
             <a-form-item :label="t('label_library_group')">
-              <a-select
+              <LibraryGroupSelect
                 v-model:value="formState.library_group_id"
                 style="width: 100%"
                 :placeholder="t('ph_select')"
-              >
-                <a-select-option v-for="item in groupLists" :value="item.id" :key="item.id">{{
-                  item.group_name
-                }}</a-select-option>
-              </a-select>
+                :groups="groupLists"
+                :label="t('label_library_group')"
+              />
             </a-form-item>
 
             <a-form-item
@@ -283,6 +281,7 @@
 </template>
 
 <script setup>
+import LibraryGroupSelect from '@/views/library/library-details/components/library-group-select.vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import NodeFormLayout from '../node-form-layout.vue'
 import NodeFormHeader from '../node-form-header.vue'

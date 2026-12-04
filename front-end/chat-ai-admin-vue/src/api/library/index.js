@@ -372,6 +372,13 @@ export const sortLibararyListGroup = (data) => {
   })
 }
 
+export const moveLibraryGroup = (data) => {
+  return request.post({
+    url: '/manage/moveLibraryGroup',
+    data
+  })
+}
+
 export const saveLibraryGroup = (data) => {
   return request.post({
     url: '/manage/saveLibraryGroup',

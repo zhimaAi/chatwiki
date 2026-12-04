@@ -11,6 +11,7 @@
   "result_subtitle": "Import successful {success}, import failed {fail}",
   "result_subtitle_tip": "You can download the failed data, modify it and re-import",
   "btn_download_fail": "Download Failed Data",
+  "msg_download_failed": "Could not download the failed rows. Please try again.",
   "msg_upload_failed": "{name} file upload failed.",
   "template_name_excel": "Import Data Template.csv",
   "template_name_json": "Import Data Template.json",

@@ -1,1 +1,25 @@
-{"label_group_name": "分组名称：", "ph_input_group_name": "请输入分组名称", "title_create_group": "新建分组", "title_edit_group": "编辑分组", "msg_group_name_required": "请输入分组名称", "msg_create_group_success": "新建分组成功", "msg_edit_group_success": "编辑分组成功"}
+{
+  "label_group_name": "分组名称：",
+  "ph_input_group_name": "请输入分组名称",
+  "title_create_group": "新建分组",
+  "title_edit_group": "编辑分组",
+  "msg_group_name_required": "请输入分组名称",
+  "msg_create_group_success": "新建分组成功",
+  "msg_edit_group_success": "编辑分组成功",
+  "title_rename_group": "重命名分组",
+  "title_create_subgroup": "新增子分组",
+  "label_parent_group": "上级分组",
+  "no_parent_group": "无（一级分组）",
+  "label_group_description": "分组描述",
+  "msg_duplicate_group": "同级分组已存在同名分组",
+  "toggle_children": "切换「{name}」的子分组",
+  "group_actions": "「{name}」的分组操作",
+  "move_up": "上移",
+  "move_down": "下移",
+  "delete_group": "删除分组",
+  "add_examples": "添加示例分组",
+  "delete_qa_group_content": "同时删除该分组及其子分组，分组内问答将移至「未分组」。",
+  "delete_file_group_content": "同时删除该分组及其子分组，分组内文档将移至「未分组」。",
+  "group_moved": "已移动「{name}」",
+  "add_examples_success": "已添加示例分组"
+}

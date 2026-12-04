@@ -421,6 +421,12 @@ const systemVariables = [
     label: '当前日期-系统变量',
     value: '【system_var:current_date】',
     typ: '系统变量'
+  },
+  {
+    id: 'system_openid',
+    label: 'openid - 系统变量',
+    value: '【system_var:openid】',
+    typ: '系统变量'
   }
 ]
 

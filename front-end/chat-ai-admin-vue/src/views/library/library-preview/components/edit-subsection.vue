@@ -50,9 +50,7 @@
           <div class="form-item">
             <div class="form-label required">{{ t('label_group') }}</div>
             <div class="form-content">
-              <a-select v-model:value="group_id" style="width: 100%">
-                <a-select-option v-for="item in groupLists" :value="item.id" :key="item.id">{{ item.group_name }}</a-select-option>
-              </a-select>
+              <LibraryGroupSelect v-model:value="group_id" :groups="groupLists" style="width: 100%" :label="t('label_group')" />
             </div>
           </div>
           <div class="form-item">
@@ -253,6 +251,7 @@
   </div>
 </template>
 <script setup>
+import LibraryGroupSelect from '@/views/library/library-details/components/library-group-select.vue'
 import { LeftOutlined } from '@ant-design/icons-vue'
 import { ref, reactive, watch } from 'vue'
 import { message } from 'ant-design-vue'

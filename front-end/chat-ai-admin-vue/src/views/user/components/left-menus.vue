@@ -73,7 +73,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { SettingFilled, AppstoreFilled } from '@ant-design/icons-vue'
+import { SettingFilled, AppstoreFilled, WarningOutlined } from '@ant-design/icons-vue'
 import { usePermissionStore } from '@/stores/modules/permission'
 import { useI18n } from '@/hooks/web/useI18n'
 
@@ -169,6 +169,13 @@ const baseMenu = computed(() => [
     svg: 'wx-app-icon',
     svgActive: 'wx-app-icon',
     permissionKey: 'OfficialAccountManage'
+  },
+  {
+    name: t('views.user.left-menus.error_query'),
+    key: 'errorQuery',
+    path: '/user/error-query',
+    icon: WarningOutlined,
+    haspermise: true
   },
   {
     name: t('views.user.left-menus.bind_chatclaw'),

@@ -3,11 +3,15 @@
 package common
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
+	"chatwiki/internal/app/chatwiki/define"
 	"chatwiki/internal/app/chatwiki/i18n"
+	"github.com/spf13/cast"
 	"github.com/zhimaAi/go_tools/logs"
+	"github.com/zhimaAi/go_tools/msql"
 	"github.com/zhimaAi/go_tools/tool"
 )
 
@@ -17,6 +21,7 @@ const (
 	SystemVarKeyCurrentTime = "current_time"
 	// SystemVarKeyCurrentDate is the backend key of the built-in "current date" system variable.
 	SystemVarKeyCurrentDate = "current_date"
+	SystemVarKeyOpenid      = "openid"
 	// SystemVarPlaceholderCurrentTime is the literal placeholder inserted into the prompt.
 	// It is an English protocol string exchanged between backend and frontend through the
 	// GetChatVariables interface; the frontend inserts it as-is and the backend replaces it.
@@ -24,6 +29,7 @@ const (
 	SystemVarPlaceholderCurrentTime = "【system_var:current_time】"
 	// SystemVarPlaceholderCurrentDate is the literal placeholder of the "current date" system variable.
 	SystemVarPlaceholderCurrentDate = "【system_var:current_date】"
+	SystemVarPlaceholderOpenid      = "【system_var:openid】"
 )
 
 // SystemVariable describes a built-in system variable injected by the backend.
@@ -32,18 +38,16 @@ const (
 type SystemVariable struct {
 	Key         string
 	Name        string
-	Type        string // fixed to system_time
+	Type        string
 	Placeholder string // literal placeholder exchanged with the frontend
 }
 
-// GetBuiltinSystemVariables returns all built-in system variables (currently "current time" and "current date").
-// Extend this slice to add more system variables in the future (e.g. random seed)
-// without touching the replacement call sites. The display Name is localized by lang via i18n;
-// Key/Type are stable English identifiers used by the frontend and the replacement logic.
+// GetBuiltinSystemVariables returns all built-in system variables with localized names.
 func GetBuiltinSystemVariables(lang string) []SystemVariable {
 	return []SystemVariable{
 		{Key: SystemVarKeyCurrentTime, Name: i18n.Show(lang, "system_var_current_time"), Type: "system_time", Placeholder: SystemVarPlaceholderCurrentTime},
 		{Key: SystemVarKeyCurrentDate, Name: i18n.Show(lang, "system_var_current_date"), Type: "system_time", Placeholder: SystemVarPlaceholderCurrentDate},
+		{Key: SystemVarKeyOpenid, Name: i18n.Show(lang, "system_var_openid"), Type: "system_openid", Placeholder: SystemVarPlaceholderOpenid},
 	}
 }
 
@@ -62,40 +66,52 @@ func buildCurrentDateValue(lang string) string {
 	return time.Now().Format(i18n.Show(lang, `system_var_date_format`))
 }
 
-// systemVariableReplaces returns the placeholder -> value mapping for all built-in system variables.
-func systemVariableReplaces(lang string) map[string]string {
-	return map[string]string{
-		SystemVarPlaceholderCurrentTime: buildCurrentTimeValue(lang),
-		SystemVarPlaceholderCurrentDate: buildCurrentDateValue(lang),
+var chatPromptVariablePattern = regexp.MustCompile(`【chat_variable:[^【】\r\n]+】`)
+
+func activeRobotPromptTemplate(robot msql.Params) string {
+	if cast.ToInt(robot["application_type"]) != define.ApplicationTypeClaw && cast.ToInt(robot["prompt_type"]) == define.PromptTypeStruct {
+		return robot["prompt_struct"]
 	}
+	return robot["prompt"]
+}
+
+// HasDynamicPromptVariable reports whether the configured prompt depends on the current request.
+func HasDynamicPromptVariable(robot msql.Params) bool {
+	prompt := activeRobotPromptTemplate(robot)
+	return strings.Contains(prompt, SystemVarPlaceholderOpenid) ||
+		strings.Contains(prompt, SystemVarPlaceholderCurrentTime) ||
+		strings.Contains(prompt, SystemVarPlaceholderCurrentDate) ||
+		chatPromptVariablePattern.MatchString(prompt)
 }
 
 // ReplaceSystemVariables replaces system variable placeholders in both the custom prompt
-// and the structured prompt_struct with real-time computed values.
+// and the structured prompt_struct with values for the current chat request.
 // It is independent from ReplaceChatVariables (which handles user-fillable session variables),
 // keeping each function focused on a single variable domain.
-func ReplaceSystemVariables(lang string, prompt *string, promptStruct *string) {
-	replaces := systemVariableReplaces(lang)
-	// custom prompt
-	for k, v := range replaces {
-		*prompt = strings.ReplaceAll(*prompt, k, v)
+func ReplaceSystemVariables(params *define.ChatRequestParam, prompt *string, promptStruct *string) {
+	replacements := []string{
+		SystemVarPlaceholderCurrentTime, buildCurrentTimeValue(params.Lang),
+		SystemVarPlaceholderCurrentDate, buildCurrentDateValue(params.Lang),
 	}
+	if strings.Contains(activeRobotPromptTemplate(params.Robot), SystemVarPlaceholderOpenid) {
+		replacements = append(replacements, SystemVarPlaceholderOpenid, params.Openid)
+	}
+	replacer := strings.NewReplacer(replacements...)
+	*prompt = replacer.Replace(*prompt)
 	// structured prompt
 	sp := StructPrompt{}
 	if err := tool.JsonDecodeUseNumber(*promptStruct, &sp); err != nil {
 		logs.Error("promptStruct:%s,err:%v", *promptStruct, err)
 		return
 	}
-	for k, v := range replaces {
-		sp.Role.Describe = strings.ReplaceAll(sp.Role.Describe, k, v)
-		sp.Task.Describe = strings.ReplaceAll(sp.Task.Describe, k, v)
-		sp.Constraints.Describe = strings.ReplaceAll(sp.Constraints.Describe, k, v)
-		sp.Skill.Describe = strings.ReplaceAll(sp.Skill.Describe, k, v)
-		sp.Output.Describe = strings.ReplaceAll(sp.Output.Describe, k, v)
-		sp.Tone.Describe = strings.ReplaceAll(sp.Tone.Describe, k, v)
-		for i := range sp.Custom {
-			sp.Custom[i].Describe = strings.ReplaceAll(sp.Custom[i].Describe, k, v)
-		}
+	sp.Role.Describe = replacer.Replace(sp.Role.Describe)
+	sp.Task.Describe = replacer.Replace(sp.Task.Describe)
+	sp.Constraints.Describe = replacer.Replace(sp.Constraints.Describe)
+	sp.Skill.Describe = replacer.Replace(sp.Skill.Describe)
+	sp.Output.Describe = replacer.Replace(sp.Output.Describe)
+	sp.Tone.Describe = replacer.Replace(sp.Tone.Describe)
+	for i := range sp.Custom {
+		sp.Custom[i].Describe = replacer.Replace(sp.Custom[i].Describe)
 	}
 	*promptStruct = tool.JsonEncodeNoError(sp)
 }
@@ -106,6 +122,7 @@ func GetSystemVariablePlaceholder(key string) string {
 	placeholders := map[string]string{
 		SystemVarKeyCurrentTime: SystemVarPlaceholderCurrentTime,
 		SystemVarKeyCurrentDate: SystemVarPlaceholderCurrentDate,
+		SystemVarKeyOpenid:      SystemVarPlaceholderOpenid,
 	}
 	return placeholders[key]
 }

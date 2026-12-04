@@ -35,12 +35,33 @@ func BridgeGetLibraryGroup(adminUserId, userId int, lang string, req *BridgeGetL
 	}
 	m := msql.Model(`chat_ai_library_group`, define.Postgres)
 	wheres := [][]string{{`admin_user_id`, cast.ToString(adminUserId)}, {`library_id`, cast.ToString(libraryId)}}
-	list, err := m.Where2(wheres).Where(`group_type`, cast.ToString(groupType)).Field(`id,group_name`).Order(`sort desc`).Select()
+	list, err := m.Where2(wheres).Where(`group_type`, cast.ToString(groupType)).Field(`id,group_name,parent_id,description`).Order(`sort desc,id asc`).Select()
 	if err != nil {
 		logs.Error(err.Error())
 		return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
 	}
-	list = append([]msql.Params{{`id`: `0`, `group_name`: lib_define.Ungrouped}}, list...)
+	names := make(map[string]string, len(list))
+	children := make(map[string][]msql.Params)
+	for _, group := range list {
+		if cast.ToInt(group[`parent_id`]) == 0 {
+			names[group[`id`]] = group[`group_name`]
+		}
+	}
+	for _, group := range list {
+		if parent := names[group[`parent_id`]]; parent != "" {
+			group[`group_path`] = parent + " / " + group[`group_name`]
+			children[group[`parent_id`]] = append(children[group[`parent_id`]], group)
+		}
+	}
+	ordered := make([]msql.Params, 0, len(list)+1)
+	ordered = append(ordered, msql.Params{`id`: `0`, `group_name`: lib_define.Ungrouped, `parent_id`: `0`})
+	for _, group := range list {
+		if group[`group_path`] == "" {
+			ordered = append(ordered, group)
+			ordered = append(ordered, children[group[`id`]]...)
+		}
+	}
+	list = ordered
 
 	switch groupType {
 	case define.LibraryGroupTypeQA:

@@ -721,6 +721,7 @@ func RequestChatStream(ctx context.Context, lang string, adminUserId int, openid
 	if ctx != nil && ctx.Err() != nil {
 		return chatResp, requestTime, err
 	}
+	err = withModelChatReplyErrorCode(err, stage)
 	if GetTokenAppType(robot) == define.TokenAppTypeOther || stage == ModelErrPrecheck {
 		return chatResp, requestTime, err
 	}
@@ -779,6 +780,7 @@ func RequestChat(ctx context.Context, lang string, adminUserId int, openid strin
 	if ctx != nil && ctx.Err() != nil {
 		return chatResp, requestTime, err
 	}
+	err = withModelChatReplyErrorCode(err, stage)
 	if GetTokenAppType(robot) == define.TokenAppTypeOther || stage == ModelErrPrecheck {
 		return chatResp, requestTime, err
 	}

@@ -145,7 +145,7 @@ loopFor:
 			break
 		}
 		// Interrupt handling
-		if flowLoop.Flow.isTimeout {
+		if flowLoop.Flow.timedOut() {
 			break
 		}
 		if isLoopEnd {
@@ -398,7 +398,7 @@ func (flowLoop *WorkFlowLoop) loopNodeRunning(loopIndex, maxLoopNumber int, inFi
 		if isLoopEnd {
 			break
 		}
-		if flowLoop.Flow.isTimeout || err != nil || len(nextNodeKey) == 0 {
+		if flowLoop.Flow.timedOut() || err != nil || len(nextNodeKey) == 0 {
 			break // End
 		}
 		if nextNodeKey == flowLoop.LoopNode[`node_key`] {

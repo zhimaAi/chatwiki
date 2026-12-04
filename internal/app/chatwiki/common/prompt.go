@@ -134,9 +134,57 @@ func BuildPromptStruct(lang string, promptType int, prompt, promptStruct string)
 	}
 }
 
-func FormatSystemPrompt(lang string, adminUserId int, prompt string, list []msql.Params) (string, string) {
+func FormatSystemPrompt(lang string, adminUserId int, prompt string, list []msql.Params, recallGroupInfo bool) (string, string) {
 	paragraphMiniCards, qaMiniCards := getLibraryPromptMiniCards(adminUserId, list)
-	return formatSystemPrompt(lang, prompt, list, paragraphMiniCards, qaMiniCards)
+	var groupNames map[int]string
+	if recallGroupInfo {
+		groupNames = getLibraryPromptGroupNames(adminUserId, list)
+	}
+	return formatSystemPrompt(lang, prompt, list, paragraphMiniCards, qaMiniCards, groupNames)
+}
+
+func getLibraryPromptGroupNames(adminUserId int, list []msql.Params) map[int]string {
+	if adminUserId <= 0 || len(list) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(list))
+	seen := make(map[int]struct{}, len(list))
+	for _, paragraph := range list {
+		id := cast.ToInt(paragraph[`id`])
+		if id <= 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, cast.ToString(id))
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	// Only normal documents need a file lookup to read their current group.
+	groups, err := msql.Model(`chat_ai_library_file_data`, define.Postgres).Alias(`d`).
+		Join(`chat_ai_library_file f`, fmt.Sprintf(`f.id=CASE WHEN d.type=%d THEN d.file_id END AND f.library_id=d.library_id AND f.admin_user_id=d.admin_user_id AND f.delete_time=0`, define.ParagraphTypeNormal), `left`).
+		Join(`chat_ai_library_group g`, fmt.Sprintf(`g.id=CASE WHEN d.type=%d THEN f.group_id ELSE d.group_id END AND g.library_id=d.library_id AND g.admin_user_id=d.admin_user_id AND g.group_type=CASE WHEN d.type=%d THEN %d ELSE %d END`, define.ParagraphTypeNormal, define.ParagraphTypeNormal, define.LibraryGroupTypeFile, define.LibraryGroupTypeQA), `left`).
+		Join(`chat_ai_library_group p`, `p.id=g.parent_id AND p.parent_id=0 AND p.library_id=g.library_id AND p.admin_user_id=g.admin_user_id AND p.group_type=g.group_type`, `left`).
+		Where(`d.admin_user_id`, cast.ToString(adminUserId)).
+		Where(`d.id`, `in`, strings.Join(ids, `,`)).
+		Where(`d.delete_time`, `0`).Field(`d.id,g.group_name,p.group_name AS parent_group_name`).Select()
+	if err != nil {
+		logs.Error(`get library prompt group names error:%s`, err.Error())
+		return nil
+	}
+	groupNames := make(map[int]string, len(groups))
+	for _, group := range groups {
+		if name := strings.TrimSpace(group[`group_name`]); name != `` {
+			if parent := strings.TrimSpace(group[`parent_group_name`]); parent != `` {
+				name = parent + ` / ` + name
+			}
+			groupNames[cast.ToInt(group[`id`])] = name
+		}
+	}
+	return groupNames
 }
 
 func getLibraryPromptMiniCards(adminUserId int, list []msql.Params) (map[int][]map[string]any, map[int][]map[string]any) {
@@ -188,10 +236,15 @@ func getLibraryPromptMiniCards(adminUserId int, list []msql.Params) (map[int][]m
 	return paragraphMiniCards, qaMiniCards
 }
 
-func formatSystemPrompt(lang string, prompt string, list []msql.Params, paragraphMiniCards, qaMiniCards map[int][]map[string]any) (string, string) {
+func formatSystemPrompt(lang string, prompt string, list []msql.Params, paragraphMiniCards, qaMiniCards map[int][]map[string]any, groupNames map[int]string) (string, string) {
 	output := fmt.Sprintf("# %s\n%s", i18n.Show(lang, `prompt_system`), prompt)
 	knowledges := make([]string, 0)
 	for idx, one := range list {
+		id := cast.ToInt(one[`id`])
+		var groupInfo string
+		if name := groupNames[id]; name != `` {
+			groupInfo = fmt.Sprintf("\n%s:%s", i18n.Show(lang, `prompt_library_group`), name)
+		}
 		var images []string
 		if err := tool.JsonDecode(one[`images`], &images); err != nil {
 			logs.Error(err.Error())
@@ -209,8 +262,8 @@ func formatSystemPrompt(lang string, prompt string, list []msql.Params, paragrap
 			}
 		}
 		if cast.ToInt(one[`type`]) == define.ParagraphTypeNormal {
-			miniCards := buildLibraryPromptMiniCardTags(paragraphMiniCards[cast.ToInt(one[`id`])])
-			knowledges = append(knowledges, fmt.Sprintf("## %s\n%s%s%s", i18n.Show(lang, `prompt_library_section`, idx+1), one[`content`], imgs, miniCards))
+			miniCards := buildLibraryPromptMiniCardTags(paragraphMiniCards[id])
+			knowledges = append(knowledges, fmt.Sprintf("## %s%s\n%s%s%s", i18n.Show(lang, `prompt_library_section`, idx+1), groupInfo, one[`content`], imgs, miniCards))
 		} else {
 			var similarQuestions []string
 			if err := tool.JsonDecode(one[`similar_questions`], &similarQuestions); err != nil {
@@ -220,8 +273,8 @@ func formatSystemPrompt(lang string, prompt string, list []msql.Params, paragrap
 			if len(similarQuestions) > 0 {
 				similar = fmt.Sprintf("\n%s：%s", i18n.Show(lang, `prompt_similar_questions`), strings.Join(similarQuestions, `/`))
 			}
-			miniCards := buildLibraryPromptMiniCardTags(qaMiniCards[cast.ToInt(one[`id`])])
-			knowledges = append(knowledges, fmt.Sprintf("## %s\n%s:%s%s\n%s:%s%s%s", i18n.Show(lang, `prompt_library_section`, idx+1),
+			miniCards := buildLibraryPromptMiniCardTags(qaMiniCards[id])
+			knowledges = append(knowledges, fmt.Sprintf("## %s%s\n%s:%s%s\n%s:%s%s%s", i18n.Show(lang, `prompt_library_section`, idx+1), groupInfo,
 				i18n.Show(lang, `prompt_question`), one[`question`], similar, i18n.Show(lang, `prompt_answer`), one[`answer`], imgs, miniCards))
 		}
 	}

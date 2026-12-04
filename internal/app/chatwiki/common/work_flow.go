@@ -171,7 +171,7 @@ func (field SimpleField) ShowVals(specifyTyp ...string) string {
 		for _, val := range field.Vals {
 			list = append(list, val.Params)
 		}
-		_, libraryContent := FormatSystemPrompt(field.Lang, field.AdminUserId, ``, list)
+		_, libraryContent := FormatSystemPrompt(field.Lang, field.AdminUserId, ``, list, false)
 		return libraryContent
 	}
 	// Get the vals values of the field

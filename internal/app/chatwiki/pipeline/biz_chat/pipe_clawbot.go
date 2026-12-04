@@ -195,7 +195,14 @@ func ValidateFile(robot msql.Params, op custom_eino.FileOperation, filePath stri
 	return fmt.Errorf(`%s is not allowed for %s`, filePath, op)
 }
 
-func doApplicationTypeClaw(in *ChatInParam, out *ChatOutParam) error {
+func withAgentChatReplyErrorCode(err error) error {
+	if errors.Is(err, adk.ErrExceedMaxIterations) {
+		return common.WithChatReplyErrorCode(err, common.ChatReplyErrAgentIterLimit)
+	}
+	return common.WithChatReplyErrorCode(err, common.ChatReplyErrAgentRun)
+}
+
+func doApplicationTypeClaw(in *ChatInParam, out *ChatOutParam, replyOnError bool) error {
 	if finishClawbotManualTransfer(in, out) {
 		return nil
 	}
@@ -356,6 +363,12 @@ func doApplicationTypeClaw(in *ChatInParam, out *ChatOutParam) error {
 	// events
 	requestStartTime := time.Now()
 	events := runner.Run(ctx, history)
+	handleRunError := func(err error) {
+		out.Error = withAgentChatReplyErrorCode(err)
+		if replyOnError {
+			SendDefaultUnknownQuestionPrompt(in, out, out.Error, common.ChatReplyErrAgentRun)
+		}
+	}
 	defer func() {
 		reason := `finish`
 		if _, transferred := in.params.ManualTransfer.Result(); transferred {
@@ -384,8 +397,7 @@ func doApplicationTypeClaw(in *ChatInParam, out *ChatOutParam) error {
 			if ctx.Err() != nil {
 				break // client disconnect/stop: keep partial content, skip fallback
 			}
-			out.Error = event.Err
-			SendDefaultUnknownQuestionPrompt(in, out, out.Error.Error())
+			handleRunError(event.Err)
 			return nil
 		}
 		if event.Action != nil && event.Action.Interrupted != nil {
@@ -402,8 +414,7 @@ func doApplicationTypeClaw(in *ChatInParam, out *ChatOutParam) error {
 			if ctx.Err() != nil {
 				break // client disconnect/stop: keep partial content, skip fallback
 			}
-			out.Error = err
-			SendDefaultUnknownQuestionPrompt(in, out, out.Error.Error())
+			handleRunError(err)
 			return nil
 		}
 		role := event.Output.MessageOutput.Role
@@ -466,7 +477,7 @@ func buildSystemPrompt(system string, in *ChatInParam, out *ChatOutParam) string
 	if len(in.params.Prompt) == 0 {
 		prompt, promptStruct := in.params.Robot[`prompt`], in.params.Robot[`prompt_struct`]
 		common.ReplaceChatVariables(in.params.Lang, in.sessionId, in.params.WorkFlowGlobal, &prompt, &promptStruct)
-		common.ReplaceSystemVariables(in.params.Lang, &prompt, &promptStruct) // inject built-in system variables (e.g. current time)
+		common.ReplaceSystemVariables(in.params, &prompt, &promptStruct)
 		in.params.Prompt = prompt
 	}
 	in.params.Prompt = common.ReplaceMiniCardShortMarkersForRobotPrompt(in.params.AdminUserId, in.params.Prompt)
@@ -796,7 +807,7 @@ func newKbsearchTool(params *define.ChatRequestParam, sessionId int) einotool.Ba
 		if err != nil {
 			return ``, err
 		}
-		_, libraryContent := common.FormatSystemPrompt(params.Lang, params.AdminUserId, ``, list)
+		_, libraryContent := common.FormatSystemPrompt(params.Lang, params.AdminUserId, ``, list, cast.ToBool(params.Robot[`recall_group_info_switch`]))
 		return libraryContent, nil
 	})
 	return kbSearchTool

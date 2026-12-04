@@ -29,7 +29,7 @@
             <div>{{ t('qa_group') }}</div>
             <a-tooltip :title="t('create_group')">
               <button v-if="compact" type="button" class="workspace-icon-button" :aria-label="t('create_group')" @click="openGroupModal({})"><img :src="icons.addGroup" alt="" /></button>
-              <div v-else class="hover-btn-wrap" @click="openGroupModal({})"><PlusOutlined /></div>
+              <button v-else type="button" class="hover-btn-wrap" :aria-label="t('create_group')" @click="openGroupModal({})"><PlusOutlined /></button>
             </a-tooltip>
           </div>
         </div>
@@ -49,39 +49,8 @@
       </div>
       <div class="classify-box">
         <cu-scroll :style="{ paddingRight: compact ? '0' : '24px' }">
-          <div
-            class="classify-item"
-            @click="handleChangeGroup(item)"
-            :class="{ active: item.id == groupId }"
-            v-for="item in filterGroupLists"
-            :key="item.id"
-            :role="compact ? 'button' : undefined"
-            :tabindex="compact ? 0 : undefined"
-            @keydown.enter.prevent="compact && handleChangeGroup(item)"
-            @keydown.space.prevent="compact && handleChangeGroup(item)"
-          >
-            <div class="classify-title">{{ item.group_name }}</div>
-            <div class="right-content">
-              <div class="num" :class="{ 'num-block': item.id <= 0 }">{{ item.total }}</div>
-              <div class="btn-box" v-if="item.id > 0">
-                <a-dropdown placement="bottomRight">
-                  <div class="hover-btn-wrap">
-                    <EllipsisOutlined />
-                  </div>
-                  <template #overlay>
-                    <a-menu>
-                      <a-menu-item>
-                        <div @click.stop="openGroupModal(item)">{{ t('rename') }}</div>
-                      </a-menu-item>
-                      <a-menu-item>
-                        <div @click.stop="handleDelGroup(item)">{{ t('delete') }}</div>
-                      </a-menu-item>
-                    </a-menu>
-                  </template>
-                </a-dropdown>
-              </div>
-            </div>
-          </div>
+          <LibraryGroupTree :groups="groupLists" :group-id="groupId" :library-id="libraryId" :search="groupSearchKey"
+            @select="handleChangeGroup" @action="handleGroupAction" @move="handleGroupMove" />
         </cu-scroll>
       </div>
       <div v-if="!isHiddenGroup" class="resize-bar" @mousedown="handleResizeMouseDown"></div>
@@ -96,11 +65,8 @@
           <div class="title">
             <a-popover v-if="compact && isHiddenGroup" v-model:open="groupPopoverOpen" :trigger="['hover', 'focus']" placement="bottomLeft" :arrow="false" :overlay-inner-style="{ padding: '6px' }" overlay-class-name="workspace-qa-group-popover">
               <template #content>
-                <div class="workspace-group-options">
-                  <button v-for="item in groupLists" :key="item.id" type="button" class="workspace-group-option" :class="{ active: item.id == groupId }" @click="selectPopoverGroup(item)">
-                    <span>{{ item.group_name }}</span><span>{{ item.total }}</span>
-                  </button>
-                </div>
+                <LibraryGroupTree class="workspace-group-options" :groups="groupLists" :group-id="groupId" :library-id="libraryId"
+                  readonly @select="selectPopoverGroup" />
               </template>
               <button type="button" class="workspace-icon-button expand-group" :aria-label="t('expand_group')" :aria-expanded="!isHiddenGroup" @click="handleChangeHideStatus" @keydown.esc="groupPopoverOpen = false">
                 <img :src="icons.collapse" alt="" />
@@ -114,9 +80,9 @@
                       <div class="flex-between-box">
                         <div>{{ t('qa_group') }}</div>
                         <a-tooltip :title="t('create_group')">
-                          <div class="hover-btn-wrap" @click="openGroupModal({})">
+                          <button type="button" class="hover-btn-wrap" :aria-label="t('create_group')" @click="openGroupModal({})">
                             <PlusOutlined />
-                          </div>
+                          </button>
                         </a-tooltip>
                       </div>
                     </div>
@@ -134,37 +100,8 @@
                     </div>
                   </div>
                   <div class="classify-box classify-scroll-box">
-                    <div
-                      class="classify-item"
-                      @click="handleChangeGroup(item)"
-                      :class="{ active: item.id == groupId }"
-                      v-for="item in filterGroupLists"
-                      :key="item.id"
-                    >
-                      <div class="classify-title">{{ item.group_name }}</div>
-                      <div class="right-content">
-                        <div class="num" :class="{ 'num-block': item.id <= 0 }">
-                          {{ item.total }}
-                        </div>
-                        <div class="btn-box" v-if="item.id > 0">
-                          <a-dropdown placement="bottomRight">
-                            <div class="hover-btn-wrap">
-                              <EllipsisOutlined />
-                            </div>
-                            <template #overlay>
-                              <a-menu>
-                                <a-menu-item>
-                                  <div @click.stop="openGroupModal(item)">{{ t('rename') }}</div>
-                                </a-menu-item>
-                                <a-menu-item>
-                                  <div @click.stop="handleDelGroup(item)">{{ t('delete') }}</div>
-                                </a-menu-item>
-                              </a-menu>
-                            </template>
-                          </a-dropdown>
-                        </div>
-                      </div>
-                    </div>
+                    <LibraryGroupTree :groups="groupLists" :group-id="groupId" :library-id="libraryId" :search="groupSearchKey"
+                      @select="handleChangeGroup" @action="handleGroupAction" @move="handleGroupMove" />
                   </div>
                 </div>
               </template>
@@ -172,7 +109,7 @@
                 <svg-icon name="expand"></svg-icon>
               </div>
             </a-popover>
-            <div class="current-group-name" :title="currentGroupItem.group_name">{{ currentGroupItem.group_name }}</div>
+            <div class="current-group-name" :title="currentGroupItem.group_path || currentGroupItem.group_name">{{ currentGroupItem.group_path || currentGroupItem.group_name }}</div>
             <div v-if="compact" class="btn-right-box workspace-tools">
               <a-input class="workspace-qa-search" @change="search" v-model:value="filterData.search" :placeholder="t('search_qa')" :aria-label="t('search_qa')">
                 <template #prefix><img class="workspace-icon" :src="icons.search" alt="" /></template>
@@ -193,7 +130,7 @@
               <a-button type="primary" class="workspace-tool" :title="t('qa')" :aria-label="t('qa')" @click="openEditSubscription({})"><img class="workspace-icon" :src="icons.add" alt="" /><span class="tool-label">{{ t('qa') }}</span></a-button>
             </div>
             <div v-else class="btn-right-box">
-              <div>
+              <div class="qa-search">
                 <a-input @change="search" v-model:value="filterData.search" :placeholder="t('search_qa')">
                   <template #suffix>
                     <SearchOutlined />
@@ -264,19 +201,13 @@
     @handleEdit="initData"
     ref="editSubscriptionRef"
   ></EditSubscription>
-  <AddGroup ref="addGroupRef" @ok="initData" />
+  <div class="group-status" role="status">{{ groupStatus }}</div>
+  <AddGroup ref="addGroupRef" :groups="groupLists" @ok="initData" />
   <QaUploadModal :groupLists="groupLists" :library_id="library_id" @ok="initData" ref="qaUploadModalRef" />
   <a-modal v-model:open="moveOpen" :title="t('batch_move_group')" @ok="handleMove">
-    <a-flex class="move-group-form" align="center" style="margin: 24px 0">
+    <a-flex class="move-group-form" align="center" gap="small" style="margin: 24px 0">
       <div class="form-label">{{ t('move_to_group') }}</div>
-      <a-select v-model:value="moveState.group_id" style="flex: 1" :placeholder="t('select_group')">
-        <a-select-option
-          v-for="item in groupLists.filter((item) => item.id >= 0)"
-          :key="item.id"
-          :value="item.id"
-          >{{ item.group_name }}</a-select-option
-        >
-      </a-select>
+      <LibraryGroupSelect v-model:value="moveState.group_id" :groups="groupLists" style="flex: 1" :placeholder="t('select_group')" :label="t('move_to_group')" />
     </a-flex>
   </a-modal>
   <a-modal v-model:open="downLoadModalOpen" :title="null" :footer="null" :width="640">
@@ -295,6 +226,7 @@
 </template>
 
 <script setup>
+import LibraryGroupSelect from '@/views/library/library-details/components/library-group-select.vue'
 import { reactive, ref, createVNode, computed, onMounted, nextTick, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
@@ -303,7 +235,6 @@ import {
   getLibraryGroup,
   reconstructCategoryVector,
   getParagraphList,
-  deleteLibraryGroup,
   setParagraphGroup,
   deleteParagraph,
   createExportLibFileTask,
@@ -311,7 +242,6 @@ import {
 import {
   PlusOutlined,
   ExclamationCircleOutlined,
-  EllipsisOutlined,
   SearchOutlined,
   DownOutlined,
   SettingOutlined,
@@ -321,6 +251,8 @@ import CuScroll from '@/components/cu-scroll/cu-scroll.vue'
 import EditSubscription from '@/views/library/library-preview/components/edit-subsection.vue'
 import QaUploadModal from '../components/qa-upload-modal.vue'
 import AddGroup from './components/add-group.vue'
+import LibraryGroupTree from '../components/library-group-tree.vue'
+import { useLibraryGroupActions } from '../components/use-library-group-actions'
 import icons from './knowledge-icons'
 import router from '@/router'
 import MetadataManageModal from "@/views/library/library-details/components/metadata-manage-modal.vue";
@@ -342,10 +274,6 @@ const qaIds = ref([])
 
 const currentGroupItem = computed(() => {
   return groupLists.value.find((item) => item.id == groupId.value) || {}
-})
-
-const filterGroupLists = computed(() => {
-  return groupLists.value.filter((item) => item.group_name.includes(groupSearchKey.value))
 })
 
 const props = defineProps({
@@ -424,7 +352,7 @@ const reEmbeddingVectors = () => {
 
 const editSubscriptionRef = ref(null)
 const openEditSubscription = (data) => {
-  if (!data.group_id) {
+  if (!data.id && data.group_id == null) {
     if (groupId.value >= 0) {
       data.group_id = groupId.value
     }
@@ -508,7 +436,7 @@ const getParagraphLists = () => {
 getParagraphLists()
 
 const getGroupLists = () => {
-  getLibraryGroup({
+  return getLibraryGroup({
     library_id: libraryId.value
   }).then((res) => {
     let lists = res.data || []
@@ -521,24 +449,23 @@ const getGroupLists = () => {
         id: -1,
         total: allTotal
       },
-      ...res.data
+      ...lists
     ]
   })
 }
 
 getGroupLists()
 
-const addGroupRef = ref(null)
-const openGroupModal = (data) => {
-  addGroupRef.value.show({
-    ...data,
-    library_id: libraryId.value
-  })
-}
-const initData = () => {
-  getGroupLists()
-  getParagraphLists()
-}
+const initData = () => Promise.all([getGroupLists(), getParagraphLists()])
+const { addGroupRef, groupStatus, openGroupModal, handleGroupAction, handleGroupMove } = useLibraryGroupActions({
+  groupType: 0,
+  libraryId,
+  groups: groupLists,
+  selectedId: groupId,
+  refresh: initData,
+  reset: () => { groupId.value = -1; paginations.value.page = 1 },
+  deleteTitle: item => `${t('confirm_delete_group')}${item.group_name}`
+})
 
 const handleChangeGroup = (item) => {
   groupId.value = item.id
@@ -548,29 +475,6 @@ const handleChangeGroup = (item) => {
 const selectPopoverGroup = (item) => {
   groupPopoverOpen.value = false
   handleChangeGroup(item)
-}
-
-const handleDelGroup = (item) => {
-  Modal.confirm({
-    title: `${t('confirm_delete_group')}${item.group_name}`,
-    icon: createVNode(ExclamationCircleOutlined),
-    content: '',
-    okText: t('confirm'),
-    okType: 'danger',
-    cancelText: t('cancel'),
-    onOk() {
-      deleteLibraryGroup({
-        id: item.id
-      }).then(() => {
-        message.success(t('delete_success'))
-        getGroupLists()
-        if (groupId.value == item.id) {
-          groupId.value = -1
-          search()
-        }
-      })
-    }
-  })
 }
 
 const qaUploadModalRef = ref(null)
@@ -721,26 +625,14 @@ const showMetaModal = (type) => {
   &:hover { background: #f0f0f0; }
   &:focus-visible { outline: 2px solid #146ef5; outline-offset: 2px; }
 }
+.group-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .workspace-group-options { width: 228px; max-height: 360px; overflow-y: auto; }
-.workspace-group-option {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 36px; padding: 6px 12px;
-  border: 0; border-radius: 4px; background: transparent; color: #242424; text-align: left; cursor: pointer;
-  span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  span:last-child { color: #666; }
-  &:hover { background: #f5f5f5; }
-  &.active { color: #1456f0; background: #e8eeff; }
-  &:focus-visible { outline: 2px solid #146ef5; outline-offset: -2px; }
-}
+
 .qa-list-wrapper.workspace-document {
   .group-content-box .head-title { gap: 8px; height: 24px; }
-  .head-content .title { gap: 8px; }
-  .current-group-name { flex-shrink: 1; min-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .expand-group { margin-right: 0; img { transform: scaleX(-1); } }
-  .classify-item.active { color: #146ef5; background: #e8efff; }
-  .classify-item:focus-visible { outline: 2px solid #146ef5; outline-offset: -2px; }
-  .classify-item .num { color: #666; }
-  .head-content .workspace-tools { min-width: 0; flex-shrink: 1; font-weight: 400; }
-  .workspace-qa-search { flex: 0 1 208px; min-width: 120px; width: 208px; height: 32px; border-radius: 6px; font-weight: 400; }
+  .head-content .workspace-tools { font-weight: 400; }
+  .workspace-qa-search { flex: 0 1 208px; min-inline-size: min(100%, 120px); width: 208px; height: 32px; border-radius: 6px; font-weight: 400; }
   .workspace-tool {
     display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 6px; color: #5a5a5a; box-shadow: none;
     :deep(> span) { margin-inline-start: 0; }
@@ -828,16 +720,31 @@ const showMetaModal = (type) => {
       .title {
         display: flex;
         align-items: center;
+        gap: 8px;
         color: #262626;
         font-size: 16px;
         font-weight: 600;
         line-height: 24px;
       }
+      .current-group-name {
+        flex: 1;
+        min-inline-size: min(100%, 64px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
       .btn-right-box {
         margin-left: auto;
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        min-inline-size: 0;
         gap: 8px;
+      }
+      .qa-search {
+        flex: 0 1 232px;
+        min-inline-size: min(100%, 120px);
       }
       .des-content-block {
         display: flex;
@@ -874,50 +781,9 @@ const showMetaModal = (type) => {
   flex: 1;
   overflow: hidden;
   font-size: 14px;
-  .classify-item {
-    height: 32px;
-    padding: 0 8px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 4px;
-    cursor: pointer;
-    border-radius: 6px;
-    color: #595959;
-    transition: all 0.3s cubic-bezier(0.645, 0.045, 0.355, 1);
-
-    .classify-title {
-      flex: 1;
-      text-overflow: ellipsis;
-      overflow: hidden;
-      white-space: nowrap;
-    }
-    .num {
-      display: block;
-    }
-
-    .btn-box {
-      display: none;
-    }
-    &:hover {
-      background: #f2f4f7;
-      .num {
-        display: none;
-      }
-      .num.num-block {
-        display: block;
-      }
-      .btn-box {
-        display: block;
-      }
-    }
-    &.active {
-      color: #2475fc;
-      background: #e6efff;
-    }
-  }
 }
 
+button.hover-btn-wrap { border: 0; background: transparent; color: inherit; }
 .hover-btn-wrap {
   width: fit-content;
   height: 24px;
@@ -1031,7 +897,7 @@ const showMetaModal = (type) => {
 
 .move-group-form{
   .form-label{
-    padding-right: 4px;
+    flex-shrink: 0;
   }
 }
 </style>

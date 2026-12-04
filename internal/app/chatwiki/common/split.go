@@ -11,7 +11,6 @@ import (
 	"chatwiki/internal/pkg/textsplitter"
 	"context"
 	"encoding/base64"
-	"encoding/csv"
 	"errors"
 	"fmt"
 	"image/png"
@@ -54,7 +53,16 @@ func GetLibFileSplit(userId, fileId, pdfPageNum int, splitParams define.SplitPar
 		err = errors.New(i18n.Show(lang, `no_data`))
 		return
 	}
-	if !tool.InArrayInt(cast.ToInt(info[`status`]), []int{define.FileStatusWaitSplit, define.FileStatusLearned}) {
+	runQAImport := splitParams.QAImportGroup != (define.QAImportGroup{})
+	splitParams.QAImportGroup, err = QAImportGroupForFile(info)
+	if err != nil {
+		return
+	}
+	hasQAImportGroup := splitParams.QAImportGroup != (define.QAImportGroup{})
+	status := cast.ToInt(info[`status`])
+	canParseQAImport := hasQAImportGroup &&
+		(status == define.FileStatusException || (runQAImport && status == define.FileStatusChunking))
+	if !canParseQAImport && status != define.FileStatusWaitSplit && status != define.FileStatusLearned {
 		err = errors.New(i18n.Show(lang, `status_exception`))
 		return
 	}
@@ -114,6 +122,16 @@ func GetLibFileSplit(userId, fileId, pdfPageNum int, splitParams define.SplitPar
 		return
 	}
 
+	// Extract template names before normalizing punctuation in QA text.
+	qaGroupInDoc := splitParams.QAImportGroup.Markers()[0] != "" && splitParams.IsQaDoc == define.DocTypeQa
+	if qaGroupInDoc {
+		list = QaDocSplit(splitParams, list)
+		if len(list) == 0 {
+			err = errors.New(i18n.Show(lang, `doc_empty`))
+			return
+		}
+	}
+
 	//fix: pq: invalid byte sequence for encoding "UTF8": 0x00
 	regReplace := regexp.MustCompile(`[\x00-\x08\x0E-\x1F\x7F]`)
 	for i, item := range list {
@@ -140,7 +158,7 @@ func GetLibFileSplit(userId, fileId, pdfPageNum int, splitParams define.SplitPar
 
 	// split by document type
 	if splitParams.IsQaDoc == define.DocTypeQa {
-		if cast.ToInt(info[`is_table_file`]) != define.FileIsTable {
+		if cast.ToInt(info[`is_table_file`]) != define.FileIsTable && !qaGroupInDoc {
 			list = QaDocSplit(splitParams, list)
 		}
 	} else {
@@ -304,7 +322,7 @@ func parseLibFileSplitMiniCardIDs(list define.DocSplitItems) (map[int][]int, []i
 }
 
 // clearLibFileSplitMiniCardRelations clears old mini card relations before split data is rebuilt.
-func clearLibFileSplitMiniCardRelations(userId int, rawIds []string) error {
+func clearLibFileSplitMiniCardRelations(model *msql.Builder, userId int, rawIds []string) error {
 	targetIDs := make([]int, 0, len(rawIds))
 	for _, rawID := range rawIds {
 		id := cast.ToInt(rawID)
@@ -315,10 +333,10 @@ func clearLibFileSplitMiniCardRelations(userId int, rawIds []string) error {
 	if len(targetIDs) == 0 {
 		return nil
 	}
-	if err := ClearAdminMiniCardRelationsByTargetIds(userId, AdminMiniCardTargetLibraryParagraph, targetIDs); err != nil {
+	if err := clearAdminMiniCardRelationsByTargetIDs(model, userId, AdminMiniCardTargetLibraryParagraph, targetIDs); err != nil {
 		return err
 	}
-	return ClearAdminMiniCardRelationsByTargetIds(userId, AdminMiniCardTargetLibraryQA, targetIDs)
+	return clearAdminMiniCardRelationsByTargetIDs(model, userId, AdminMiniCardTargetLibraryQA, targetIDs)
 }
 
 // getLibFileSplitPendingMiniCardRelation returns a relation payload for one newly inserted split item.
@@ -330,13 +348,12 @@ func getLibFileSplitPendingMiniCardRelation(idsByIndex map[int][]int, index int,
 	}
 }
 
-// saveLibFileSplitMiniCardRelations writes all collected mini card relations after split data is committed.
-func saveLibFileSplitMiniCardRelations(userId, libraryId int, relations []libFileSplitMiniCardRelation) error {
+func saveLibFileSplitMiniCardRelations(model *msql.Builder, userId, libraryId int, relations []libFileSplitMiniCardRelation) error {
 	for _, relation := range relations {
 		if len(relation.ids) == 0 {
 			continue
 		}
-		if err := SaveAdminMiniCardRelations(userId, libraryId, relation.targetType, relation.targetID, relation.ids); err != nil {
+		if err := saveAdminMiniCardRelations(model, userId, libraryId, relation.targetType, relation.targetID, relation.ids); err != nil {
 			return err
 		}
 	}
@@ -360,7 +377,11 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 	if len(info) == 0 {
 		return []int64{}, errors.New(i18n.Show(lang, `no_data`))
 	}
-	if !tool.InArrayInt(cast.ToInt(info[`status`]), []int{define.FileStatusWaitSplit, define.FileStatusChunking, define.FileStatusLearned}) {
+	templateGroup := splitParams.IsQaDoc == define.DocTypeQa && splitParams.QAImportGroup != (define.QAImportGroup{})
+	hierarchicalGroup := templateGroup && splitParams.QAImportGroup.Hierarchical()
+	fileStatus := cast.ToInt(info[`status`])
+	if !(templateGroup && fileStatus == define.FileStatusException) &&
+		!tool.InArrayInt(fileStatus, []int{define.FileStatusWaitSplit, define.FileStatusChunking, define.FileStatusLearned}) {
 		return []int64{}, errors.New(i18n.Show(lang, `status_exception`))
 	}
 
@@ -403,15 +424,51 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 			return []int64{}, errors.New(i18n.Show(lang, `param_invalid`, `qa_index_type`))
 		}
 	}
+
+	var qaImages []string
+	if templateGroup && len(list) == 0 {
+		return nil, errors.New(i18n.Show(lang, `doc_empty`))
+	}
+	if hierarchicalGroup {
+		qaImages = make([]string, len(list))
+		for i, item := range list {
+			path := item.QAGroupPath
+			if path.Primary != "" {
+				for _, name := range []string{path.Primary, path.Secondary} {
+					if utf8.RuneCountInString(name) > 50 || strings.ContainsRune(name, 0) {
+						return nil, errors.New(i18n.Show(lang, "qa_import_group_name_invalid", i+1))
+					}
+				}
+			}
+			qaImages[i] = "[]"
+			if len(item.Images) > 0 {
+				qaImages[i], err = CheckLibraryImage(item.Images)
+				if err != nil {
+					return nil, errors.New(i18n.Show(lang, `param_invalid`, `images`))
+				}
+			}
+		}
+	}
 	//add lock dispose
 	if !lib_redis.AddLock(define.Redis, define.LockPreKey+`SaveLibFileSplit`+cast.ToString(fileId), time.Minute*5) {
-		err = errors.New(i18n.Show(lang, `op_lock`))
+		return nil, errors.New(i18n.Show(lang, `op_lock`))
 	}
 	defer func(fileId int) {
 		lib_redis.UnLock(define.Redis, define.LockPreKey+`SaveLibFileSplit`+cast.ToString(fileId))
 	}(fileId)
 
 	//database dispose
+	libraryID := info[`library_id`]
+	library, libraryErr := GetLibraryData(cast.ToInt(libraryID))
+	if templateGroup {
+		if libraryErr != nil {
+			logs.Error(libraryErr.Error())
+			return nil, errors.New(i18n.Show(lang, `sys_err`))
+		}
+		if cast.ToInt(library[`type`]) != define.QALibraryType {
+			return nil, errors.New(i18n.Show(lang, `param_invalid`, `qa_group_mode`))
+		}
+	}
 	m := msql.Model(`chat_ai_library_file`, define.Postgres)
 	err = m.Begin()
 	defer func() {
@@ -422,8 +479,25 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 		return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 	}
 
+	var qaGroupIDs []int64
+	if templateGroup {
+		if err = LockLibraryGroupChanges(m, userId, libraryID); err == nil {
+			qaGroupIDs, err = resolveQAImportGroupIDs(m, userId, libraryID, list, hierarchicalGroup)
+		}
+		if err != nil {
+			logs.Error(err.Error())
+			return nil, errors.New(i18n.Show(lang, `sys_err`))
+		}
+	}
+	model := func(table string) *msql.Builder {
+		if templateGroup {
+			return m.Table(table)
+		}
+		return msql.Model(table, define.Postgres)
+	}
+
 	//database dispose
-	shouldDeleteQuery := msql.Model("chat_ai_library_file_data", define.Postgres).
+	shouldDeleteQuery := model("chat_ai_library_file_data").
 		Where(`admin_user_id`, cast.ToString(userId)).
 		Where(`file_id`, cast.ToString(fileId))
 	if pdfPageNum > 0 {
@@ -435,7 +509,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 		return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 	}
 
-	shouldIsolatedQuery := msql.Model("chat_ai_library_file_data", define.Postgres).
+	shouldIsolatedQuery := model("chat_ai_library_file_data").
 		Where(`admin_user_id`, cast.ToString(userId)).
 		Where(`file_id`, cast.ToString(fileId))
 	if pdfPageNum > 0 {
@@ -446,19 +520,19 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 		logs.Error(err.Error())
 		return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 	}
-	if err = clearLibFileSplitMiniCardRelations(userId, shouldDeleteIds); err != nil {
+	if err = clearLibFileSplitMiniCardRelations(model(TableAdminMiniCardRelation), userId, shouldDeleteIds); err != nil {
 		logs.Error(err.Error())
 		return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 	}
 	if len(shouldDeleteIds) > 0 {
-		_, err = msql.Model(`chat_ai_library_file_data`, define.Postgres).
+		_, err = model(`chat_ai_library_file_data`).
 			Where(`id`, `in`, strings.Join(shouldDeleteIds, `,`)).
 			Delete()
 		if err != nil {
 			logs.Error(err.Error())
 			return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 		}
-		_, err = msql.Model(`chat_ai_library_file_data_index`, define.Postgres).
+		_, err = model(`chat_ai_library_file_data_index`).
 			Where(`data_id`, `in`, strings.Join(shouldDeleteIds, `,`)).
 			Delete()
 		if err != nil {
@@ -467,7 +541,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 		}
 	}
 	if len(shouldIsolatedIds) > 0 {
-		_, err = msql.Model(`chat_ai_library_file_data`, define.Postgres).
+		_, err = model(`chat_ai_library_file_data`).
 			Where(`id`, `in`, strings.Join(shouldIsolatedIds, `,`)).
 			Update(msql.Datas{"isolated": true})
 		if err != nil {
@@ -481,7 +555,6 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 		aiChunkErrNum = 0
 		indexIds      []int64
 		dataIds       []int64
-		library, _    = GetLibraryData(cast.ToInt(info[`library_id`]))
 		skipUseModel  = cast.ToInt(library[`type`]) == define.OpenLibraryType && cast.ToInt(library[`use_model_switch`]) != define.SwitchOn
 	)
 	pendingMiniCardRelations := make([]libFileSplitMiniCardRelation, 0)
@@ -508,6 +581,9 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 		// then put the group_id from the library file into the segment table's group_id
 		if cast.ToInt(library[`type`]) == define.QALibraryType {
 			data[`group_id`] = info[`group_id`]
+			if templateGroup {
+				data[`group_id`] = qaGroupIDs[i]
+			}
 		}
 
 		if splitParams.IsQaDoc == define.DocTypeQa {
@@ -524,7 +600,9 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 			} else {
 				data[`similar_questions`] = similarQuestions
 			}
-			if len(item.Images) > 0 {
+			if hierarchicalGroup {
+				data[`images`] = qaImages[i]
+			} else if len(item.Images) > 0 {
 				jsonImages, err := CheckLibraryImage(item.Images)
 				if err != nil {
 					_ = m.Rollback()
@@ -538,9 +616,8 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 			// Process only for QA knowledge base
 			if cast.ToInt(library[`type`]) == define.QALibraryType {
 				// Detect here, if questions are the same, delete the original Q&A and add new Q&A
-				// However, there is an issue, because this method runs via goroutine, there is an extreme situation
-				// When users upload multiple files quickly, and multiple files contain the same question, it may still result in the same question with different answers
-				qaQuestionExistQuery := msql.Model("chat_ai_library_file_data", define.Postgres).
+				// Template imports hold the library lock during duplicate replacement.
+				qaQuestionExistQuery := model("chat_ai_library_file_data").
 					Where(`admin_user_id`, cast.ToString(userId)).
 					Where(`library_id`, cast.ToString(info[`library_id`])).
 					Where(`question`, cast.ToString(data[`question`]))
@@ -550,13 +627,13 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 					return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 				}
 
-				if err = clearLibFileSplitMiniCardRelations(userId, qaQuestionExistIds); err != nil {
+				if err = clearLibFileSplitMiniCardRelations(model(TableAdminMiniCardRelation), userId, qaQuestionExistIds); err != nil {
 					logs.Error(err.Error())
 					return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 				}
 				// Directly delete duplicate Q&A and vector indexes
 				if len(qaQuestionExistIds) > 0 {
-					_, err = msql.Model("chat_ai_library_file_data", define.Postgres).
+					_, err = model("chat_ai_library_file_data").
 						Where(`admin_user_id`, cast.ToString(userId)).
 						Where(`library_id`, cast.ToString(info[`library_id`])).
 						Where(`id`, `in`, strings.Join(qaQuestionExistIds, `,`)).
@@ -565,7 +642,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 						logs.Error(err.Error())
 						return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 					}
-					_, err = msql.Model(`chat_ai_library_file_data_index`, define.Postgres).
+					_, err = model(`chat_ai_library_file_data_index`).
 						Where(`admin_user_id`, cast.ToString(userId)).
 						Where(`library_id`, cast.ToString(info[`library_id`])).
 						Where(`data_id`, `in`, strings.Join(qaQuestionExistIds, `,`)).
@@ -578,7 +655,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 			}
 
 			// Actually add segmented file
-			id, err := msql.Model("chat_ai_library_file_data", define.Postgres).Insert(data, `id`)
+			id, err := model("chat_ai_library_file_data").Insert(data, `id`)
 			if err != nil {
 				logs.Error(err.Error())
 				return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
@@ -587,7 +664,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 			if relation := getLibFileSplitPendingMiniCardRelation(miniCardIDsByListIndex, i, AdminMiniCardTargetLibraryQA, int(id)); len(relation.ids) > 0 {
 				pendingMiniCardRelations = append(pendingMiniCardRelations, relation)
 			}
-			vectorID, err := SaveVector(
+			vectorID, err := saveVector(model("chat_ai_library_file_data_index"),
 				cast.ToInt64(info[`admin_user_id`]),
 				cast.ToInt64(info[`library_id`]),
 				cast.ToInt64(fileId),
@@ -600,7 +677,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 				return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 			}
 			indexIds = append(indexIds, vectorID)
-			if err = DeleteLibraryFileDataIndex(cast.ToString(id), cast.ToString(define.VectorTypeSimilarQuestion)); err != nil {
+			if err = deleteLibraryFileDataIndex(model("chat_ai_library_file_data_index"), cast.ToString(id), cast.ToString(define.VectorTypeSimilarQuestion)); err != nil {
 				logs.Error(err.Error())
 				return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 			}
@@ -608,7 +685,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 				if len(similarQuestion) <= 0 {
 					continue
 				}
-				vectorID, err := SaveVector(
+				vectorID, err := saveVector(model("chat_ai_library_file_data_index"),
 					cast.ToInt64(info[`admin_user_id`]),
 					cast.ToInt64(info[`library_id`]),
 					cast.ToInt64(fileId),
@@ -624,7 +701,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 			}
 
 			if qaIndexType == define.QAIndexTypeQuestionAndAnswer {
-				vectorID, err = SaveVector(
+				vectorID, err = saveVector(model("chat_ai_library_file_data_index"),
 					cast.ToInt64(info[`admin_user_id`]),
 					cast.ToInt64(info[`library_id`]),
 					cast.ToInt64(fileId),
@@ -685,6 +762,13 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 		}
 	}
 
+	if templateGroup {
+		if err := saveLibFileSplitMiniCardRelations(model(TableAdminMiniCardRelation), userId, cast.ToInt(libraryID), pendingMiniCardRelations); err != nil {
+			logs.Error(err.Error())
+			return nil, errors.New(i18n.Show(lang, `sys_err`))
+		}
+	}
+
 	status := define.FileStatusLearning
 	errmsg := `success`
 	if len(list) <= 0 {
@@ -739,26 +823,34 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 	if qaIndexType != 0 {
 		data[`qa_index_type`] = qaIndexType
 	}
-	_, err = m.Where(`id`, cast.ToString(fileId)).Update(data)
+	fileUpdate := m.Table("chat_ai_library_file").Where(`id`, cast.ToString(fileId))
+	if templateGroup {
+		fileUpdate.Where(`admin_user_id`, cast.ToString(userId)).Where(`library_id`, libraryID).Where(`delete_time`, `0`)
+	}
+	updated, err := fileUpdate.Update(data)
 	if err != nil {
 		logs.Error(err.Error())
 		return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
+	}
+	if templateGroup && updated != 1 {
+		return nil, errors.New(i18n.Show(lang, `no_data`))
 	}
 	if len(list) <= 0 {
 		err = m.Commit()
 		lib_redis.DelCacheData(define.Redis, &LibFileCacheBuildHandler{FileId: fileId})
 		return []int64{}, errors.New(i18n.Show(lang, `doc_empty`))
 	}
-	lib_redis.DelCacheData(define.Redis, &LibFileCacheBuildHandler{FileId: fileId})
-
 	err = m.Commit()
 	if err != nil {
 		logs.Error(err.Error())
 		return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
 	}
-	if err = saveLibFileSplitMiniCardRelations(userId, cast.ToInt(info[`library_id`]), pendingMiniCardRelations); err != nil {
-		logs.Error(err.Error())
-		return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
+	lib_redis.DelCacheData(define.Redis, &LibFileCacheBuildHandler{FileId: fileId})
+	if !templateGroup {
+		if err = saveLibFileSplitMiniCardRelations(model(TableAdminMiniCardRelation), userId, cast.ToInt(libraryID), pendingMiniCardRelations); err != nil {
+			logs.Error(err.Error())
+			return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
+		}
 	}
 
 	if skipUseModel {
@@ -1304,12 +1396,7 @@ func ParseTabFile(fileUrl, fileExt string) ([][]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !utf8.ValidString(content) {
-			content = tool.Convert(content, `gbk`, `utf-8`)
-		}
-		reader := csv.NewReader(strings.NewReader(content))
-		reader.FieldsPerRecord = -1
-		rows, err = reader.ReadAll()
+		rows, err = newTabCSVReader(content).ReadAll()
 		if err != nil {
 			return nil, err
 		}
@@ -1433,6 +1520,11 @@ func ReadQaTab(fileUrl, fileExt string, splitParams define.SplitParams) (define.
 	if questionIndex == answerIndex || questionIndex == similarIndex || answerIndex == similarIndex {
 		return nil, 0, errors.New(`excel question index cannot be equal to answer`)
 	}
+	groupIndexes, err := QAGroupColumnIndexes(splitParams.QAImportGroup.Columns(), len(rows[0]),
+		splitParams.QuestionColumn, splitParams.AnswerColumn, splitParams.SimilarColumn)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	//line collection
 	list := make(define.DocSplitItems, 0)
@@ -1458,7 +1550,16 @@ func ReadQaTab(fileUrl, fileExt string, splitParams define.SplitParams) (define.
 		}
 
 		wordTotal += utf8.RuneCountInString(question + answer)
-		list = append(list, define.DocSplitItem{PageNum: i + 1, Question: question, SimilarQuestionList: similarQuestionList, Answer: answer, Images: images})
+		var groupNames [2]string
+		for level, index := range groupIndexes {
+			if index >= 0 && index < len(row) {
+				groupNames[level] = strings.TrimSpace(row[index])
+			}
+		}
+		list = append(list, define.DocSplitItem{
+			PageNum: i + 1, Question: question, Answer: answer, SimilarQuestionList: similarQuestionList, Images: images,
+			QAGroupPath: define.QAImportGroupPath{Primary: groupNames[0], Secondary: groupNames[1]},
+		})
 	}
 
 	return list, wordTotal, nil
@@ -1466,8 +1567,9 @@ func ReadQaTab(fileUrl, fileExt string, splitParams define.SplitParams) (define.
 
 func QaDocSplit(splitParams define.SplitParams, items define.DocSplitItems) define.DocSplitItems {
 	list := make(define.DocSplitItems, 0)
+	markers := splitParams.QAImportGroup.Markers()
 	for i, item := range items {
-		for _, section := range strings.Split(item.Content, splitParams.QuestionLable) {
+		for _, section := range splitQAWordSections(item.Content, splitParams.QuestionLable, splitParams.AnswerLable, markers) {
 			if len(strings.TrimSpace(section)) == 0 {
 				continue
 			}
@@ -1476,6 +1578,10 @@ func QaDocSplit(splitParams define.SplitParams, items define.DocSplitItems) defi
 			var similarList []string
 			var answer string
 			var images []string
+			var groupPath define.QAImportGroupPath
+			if markers[0] != "" {
+				section, groupPath = takeQAGroupLines(section, splitParams.AnswerLable, markers)
+			}
 
 			if splitParams.SimilarLabel == "" {
 				qa := strings.SplitN(section, splitParams.AnswerLable, 2)
@@ -1540,6 +1646,7 @@ func QaDocSplit(splitParams define.SplitParams, items define.DocSplitItems) defi
 			list = append(list, define.DocSplitItem{
 				PageNum:             i + 1, // Assume i is the original item/page index, starting from 0
 				Question:            question,
+				QAGroupPath:         groupPath,
 				SimilarQuestionList: similarList, // Store similar question list
 				Answer:              answer,
 				Images:              images,
@@ -1633,9 +1740,13 @@ func DefaultSplitParams() define.SplitParams {
 
 func AutoSplitLibFile(adminUserId, fileId int, splitParams define.SplitParams) {
 	lang := define.LangEnUs
+	templateGroup := splitParams.QAImportGroup != (define.QAImportGroup{})
 	list, wordTotal, splitParams, err := GetLibFileSplit(adminUserId, fileId, 0, splitParams, lang)
 	if err != nil {
 		UpdateLibFileData(adminUserId, fileId, msql.Datas{`status`: define.FileStatusException, `errmsg`: err.Error()})
+		if templateGroup {
+			lib_redis.DelCacheData(define.Redis, &LibFileCacheBuildHandler{FileId: fileId})
+		}
 		logs.Error(err.Error())
 		return
 	}
@@ -1653,6 +1764,12 @@ func AutoSplitLibFile(adminUserId, fileId int, splitParams define.SplitParams) {
 		// Knowledge base QA file import goes here@sizz 20250903
 		_, err = SaveLibFileSplit(adminUserId, fileId, wordTotal, splitParams.QaIndexType, splitParams, list, 0, lang)
 		if err != nil {
+			if templateGroup {
+				if updateErr := UpdateLibFileData(adminUserId, fileId, msql.Datas{`status`: define.FileStatusException, `errmsg`: err.Error()}); updateErr != nil {
+					logs.Error(updateErr.Error())
+				}
+				lib_redis.DelCacheData(define.Redis, &LibFileCacheBuildHandler{FileId: fileId})
+			}
 			logs.Error(err.Error())
 			return
 		}

@@ -81,7 +81,7 @@ func BuildLibraryChatRequestMessage(params *define.ChatRequestParam, curMsgId in
 		prompt := params.Robot[`prompt`]
 		promptStruct := params.Robot[`prompt_struct`]
 		ReplaceChatVariables(params.Lang, sessionId, params.WorkFlowGlobal, &prompt, &promptStruct)
-		ReplaceSystemVariables(params.Lang, &prompt, &promptStruct) // inject built-in system variables (e.g. current time)
+		ReplaceSystemVariables(params, &prompt, &promptStruct)
 		params.Prompt = BuildPromptStruct(params.Lang, cast.ToInt(params.Robot[`prompt_type`]), prompt, promptStruct)
 	}
 	params.Prompt = ReplaceMiniCardShortMarkersForRobotPrompt(params.AdminUserId, params.Prompt)
@@ -140,7 +140,7 @@ func BuildLibraryChatRequestMessage(params *define.ChatRequestParam, curMsgId in
 		// When calling multimodal, ignore user-set prompts placed in user role, always place in system role
 		roleType = define.PromptRoleTypeMap[define.PromptRoleTypeSystem]
 	}
-	prompt, libraryContent := FormatSystemPrompt(params.Lang, params.AdminUserId, params.Prompt, list)
+	prompt, libraryContent := FormatSystemPrompt(params.Lang, params.AdminUserId, params.Prompt, list, cast.ToBool(params.Robot[`recall_group_info_switch`]))
 	if roleType == define.PromptRoleUser {
 		messages = append(messages, chat.Message{Role: chat.RoleSystem, Content: chat.MessageContent{Text: tea.String(libraryContent)}})
 		*debugLog = append(*debugLog, map[string]string{`type`: `prompt`, `content`: libraryContent})
@@ -171,7 +171,7 @@ func BuildDirectChatRequestMessage(params *define.ChatRequestParam, curMsgId int
 		prompt := params.Robot[`prompt`]
 		promptStruct := params.Robot[`prompt_struct`]
 		ReplaceChatVariables(params.Lang, sessionId, params.WorkFlowGlobal, &prompt, &promptStruct)
-		ReplaceSystemVariables(params.Lang, &prompt, &promptStruct) // inject built-in system variables (e.g. current time)
+		ReplaceSystemVariables(params, &prompt, &promptStruct)
 		params.Prompt = BuildPromptStruct(params.Lang, cast.ToInt(params.Robot[`prompt_type`]), prompt, promptStruct)
 	}
 	params.Prompt = ReplaceMiniCardShortMarkersForRobotPrompt(params.AdminUserId, params.Prompt)
@@ -179,7 +179,7 @@ func BuildDirectChatRequestMessage(params *define.ChatRequestParam, curMsgId int
 	//part0:init messages
 	messages := make([]chat.Message, 0)
 	//part1:prompt
-	prompt, _ := FormatSystemPrompt(params.Lang, params.AdminUserId, params.Prompt, nil)
+	prompt, _ := FormatSystemPrompt(params.Lang, params.AdminUserId, params.Prompt, nil, false)
 	roleType := define.PromptRoleTypeMap[cast.ToInt(params.Robot[`prompt_role_type`])]
 	if cast.ToBool(params.Robot[`question_multiple_switch`]) {
 		// When calling multimodal, ignore user-set prompts in user role, always place in system role

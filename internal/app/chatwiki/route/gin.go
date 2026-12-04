@@ -343,6 +343,7 @@ func init() {
 	Route[http.MethodGet][`/manage/getBackupModelConfig`] = manage.GetBackupModelConfig
 	Route[http.MethodPost][`/manage/setBackupModelConfig`] = manage.SetBackupModelConfig
 	Route[http.MethodGet][`/manage/getModelErrorLogs`] = manage.GetModelErrorLogs
+	Route[http.MethodGet][`/manage/getChatReplyError`] = manage.GetChatReplyError
 	Route[http.MethodGet][`/manage/getMiniMaxVoiceList`] = manage.GetMiniMaxVoiceList
 	/*Admin Mini Card API*/
 	Route[http.MethodGet][`/manage/AdminMiniCard/getList`] = manage.GetAdminMiniCardList
@@ -463,6 +464,7 @@ func init() {
 	Route[http.MethodGet][`/manage/getLibraryGroup`] = manage.GetLibraryGroup
 	Route[http.MethodPost][`/manage/saveLibraryGroup`] = manage.SaveLibraryGroup
 	Route[http.MethodPost][`/manage/deleteLibraryGroup`] = manage.DeleteLibraryGroup
+	Route[http.MethodPost][`/manage/moveLibraryGroup`] = manage.MoveLibraryGroup
 	Route[http.MethodGet][`/manage/getLibraryListGroup`] = manage.GetLibraryListGroup
 	Route[http.MethodPost][`/manage/saveLibraryListGroup`] = manage.SaveLibraryListGroup
 	Route[http.MethodPost][`/manage/deleteLibraryListGroup`] = manage.DeleteLibraryListGroup
