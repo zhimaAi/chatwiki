@@ -126,6 +126,23 @@
   padding: 16px;
   margin-top: 8px;
 }
+.tip-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin-left: 4px;
+  border: 0;
+  background: transparent;
+  color: #8c8c8c;
+  cursor: pointer;
+  line-height: 1;
+  &:focus-visible {
+    outline: 2px solid #146ef5;
+    outline-offset: 2px;
+    border-radius: 50%;
+  }
+}
 .recall-settings-box.workspace-recall-settings {
   height: auto;
   max-height: none;
@@ -139,6 +156,7 @@
     .form-item-label { display: flex; align-items: center; min-height: 22px; margin-bottom: 8px; color: #222; font-size: 14px; line-height: 22px; }
     .is-required .form-item-label::before { display: none; }
     .form-item-label :deep(.anticon-question-circle) { display: none; }
+    .form-item-label .recall-group-info-tip-icon :deep(.anticon-question-circle) { display: inline-flex; }
     .retrieval-mode-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(154px, auto) minmax(130px, auto); gap: 16px; }
     .retrieval-mode-item { width: auto; min-width: 0; padding: 16px; border: 1px solid #d8d8d8; border-radius: 8px; background: #fff; &.active { border: 1px solid #146ef5; background: #f1f6fe; } &:focus-visible { outline: 2px solid #146ef5; outline-offset: 2px; } }
     .retrieval-mode-title { gap: 8px; min-height: 24px; margin-bottom: 8px; color: #222; .title-text { margin: 0; font-weight: 400; line-height: 22px; } }
@@ -335,6 +353,33 @@
           </div>
         </div>
 
+        <div class="form-item toggle-setting">
+          <div class="form-item-label">
+            <span :id="recallGroupInfoLabelId">{{ t('label_recall_group_info') }}</span>
+            <a-tooltip :overlayStyle="{ maxWidth: '380px' }" :trigger="['hover', 'focus', 'click']">
+              <template #title>
+                <div style="font-size: 13px;">
+                  <p style="margin: 0;">{{ t('tooltip_recall_group_info_1') }}</p>
+                  <p style="margin: 0;">{{ t('tooltip_recall_group_info_2') }}</p>
+                  <p style="margin: 0;">{{ t('tooltip_recall_group_info_3') }}</p>
+                </div>
+              </template>
+              <button
+                type="button"
+                class="tip-trigger recall-group-info-tip-icon"
+                :aria-label="t('label_recall_group_info')"
+              >
+                <QuestionCircleOutlined class="question-icon" aria-hidden="true" />
+              </button>
+            </a-tooltip>
+            &nbsp;
+            <a-switch
+              v-model:checked="formState.recall_group_info_switch"
+              :aria-labelledby="recallGroupInfoLabelId"
+            />
+          </div>
+        </div>
+
         <div class="form-item toggle-setting" :class="{ expanded: formState.rerank_status == 1 }">
           <div class="form-item-label">
             <span>{{ t('label_rerank_model') }}</span>
@@ -386,7 +431,7 @@
 <script setup>
 import { normalizeRrfWeight } from '@/utils/rrf-weight'
 import { useI18n } from '@/hooks/web/useI18n'
-import { reactive, ref, toRaw, computed } from 'vue'
+import { reactive, ref, toRaw, computed, getCurrentInstance } from 'vue'
 import { QuestionCircleOutlined } from '@ant-design/icons-vue'
 import WeightSelect from '@/components/weight-select/index.vue'
 import ModelSelect from '@/components/model-select/model-select.vue'
@@ -405,6 +450,8 @@ const { t: workspaceT } = useI18n('views.customer-service.index')
 const emit = defineEmits(['change'])
 const props = defineProps({ submit: { type: Function, default: null }, variant: { type: String, default: 'legacy' } })
 const isWorkspace = computed(() => props.variant === 'workspace')
+const instance = getCurrentInstance()
+const recallGroupInfoLabelId = `recall-group-info-label-${instance ? instance.uid : '0'}`
 const modeElements = ref([])
 const saving = ref(false)
 
@@ -440,6 +487,7 @@ const formState = reactive({
   meta_search_condition_list: "",
   rrf_weight: {},
   recall_neighbor_switch: false,
+  recall_group_info_switch: false,
   recall_neighbor_top_k: 5,
   recall_neighbor_before_num: 1,
   recall_neighbor_after_num: 1,
@@ -474,6 +522,7 @@ const open = (data, r=null) => {
   formState.meta_search_condition_list = data.meta_search_condition_list
   formState.rrf_weight = normalizeRrfWeight(data.rrf_weight)
   formState.recall_neighbor_switch = data.recall_neighbor_switch
+  formState.recall_group_info_switch = data.recall_group_info_switch === true || data.recall_group_info_switch === 'true' || data.recall_group_info_switch === 1 || data.recall_group_info_switch === '1'
   formState.recall_neighbor_top_k = isWorkspace.value ? data.recall_neighbor_top_k ?? 5 : data.recall_neighbor_top_k
   formState.recall_neighbor_before_num = isWorkspace.value ? data.recall_neighbor_before_num ?? 1 : data.recall_neighbor_before_num
   formState.recall_neighbor_after_num = isWorkspace.value ? data.recall_neighbor_after_num ?? 1 : data.recall_neighbor_after_num

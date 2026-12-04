@@ -463,55 +463,9 @@ func DelFormField(c *gin.Context) {
 		return
 	}
 
-	m := msql.Model(`form_field`, define.Postgres)
-	err = m.Begin()
-	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+	if err := common.DeleteFormField(userId, cast.ToInt(formField[`form_id`]), id); err != nil {
+		common.FmtError(c, `sys_err`)
 		return
-	}
-	_, err = msql.Model(`form_field`, define.Postgres).
-		Where(`admin_user_id`, cast.ToString(userId)).
-		Where(`id`, cast.ToString(id)).
-		Delete()
-	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		_ = m.Rollback()
-		return
-	}
-	_, err = msql.Model(`form_field_value`, define.Postgres).
-		Where(`form_field_id`, cast.ToString(id)).Delete()
-	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		_ = m.Rollback()
-		return
-	}
-	count, err := msql.Model(`form_filter_condition`, define.Postgres).
-		Where(`form_field_id`, cast.ToString(id)).Delete()
-	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		_ = m.Rollback()
-		return
-	}
-	if count > 0 {
-		subSql := `not exists (
-			select 1 
-			from form_filter_condition 
-			where form_filter_id = form_filter.id
-		)`
-		_, err = msql.Model(`form_filter`, define.Postgres).
-			Where(`form_id`, formField[`form_id`]).
-			Where(subSql).
-			Delete()
-		if err != nil {
-			logs.Error(err.Error())
-			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-			_ = m.Rollback()
-			return
-		}
 	}
 
 	c.String(http.StatusOK, lib_web.FmtJson(nil, nil))
@@ -601,7 +555,7 @@ func UploadFormFile(c *gin.Context) {
 				common.FmtError(c, `read_file_err`)
 				return
 			}
-			if err = tool.JsonDecode(content, &uploadInfoMap); err != nil {
+			if err = common.DecodeFormJSON(content, &uploadInfoMap); err != nil {
 				logs.Error(err.Error())
 				common.FmtError(c, `file_data_err`)
 				return
@@ -804,7 +758,7 @@ func ExportFormEntry(c *gin.Context) {
 		return
 	}
 
-	var list []msql.Params
+	var list []map[string]any
 	if len(startDate) > 0 && len(endDate) > 0 {
 		startTimeStamp, err := now.Parse(startDate)
 		if err != nil {

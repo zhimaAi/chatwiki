@@ -880,7 +880,10 @@ func GetWechatAppInfo(field, value string) (msql.Params, error) {
 }
 
 func SaveVector(adminUserID, libraryID, fileID, dataID int64, vectorType, content string) (int64, error) {
-	m := msql.Model(`chat_ai_library_file_data_index`, define.Postgres)
+	return saveVector(msql.Model(`chat_ai_library_file_data_index`, define.Postgres), adminUserID, libraryID, fileID, dataID, vectorType, content)
+}
+
+func saveVector(m *msql.Builder, adminUserID, libraryID, fileID, dataID int64, vectorType, content string) (int64, error) {
 	info, err := m.
 		Where(`data_id`, cast.ToString(dataID)).
 		Where(`type`, vectorType).
@@ -1113,7 +1116,7 @@ func LibraryAiSummary(ctx context.Context, lang string, adminUserId int, questio
 		},
 	}
 
-	prompt, _ = FormatSystemPrompt(lang, adminUserId, ``, list)
+	prompt, _ = FormatSystemPrompt(lang, adminUserId, ``, list, cast.ToBool(robot[`recall_group_info_switch`]))
 	for _, item := range list {
 		file, err := GetLibFileInfo(cast.ToInt(item[`file_id`]), cast.ToInt(item[`admin_user_id`]))
 		if err != nil {
@@ -1204,7 +1207,11 @@ func GetFaqFilesInfo(fileId, adminUserId int) (msql.Params, error) {
 }
 
 func DeleteLibraryFileDataIndex(dataIdList, vectorType string) error {
-	_, err := msql.Model(`chat_ai_library_file_data_index`, define.Postgres).
+	return deleteLibraryFileDataIndex(msql.Model(`chat_ai_library_file_data_index`, define.Postgres), dataIdList, vectorType)
+}
+
+func deleteLibraryFileDataIndex(m *msql.Builder, dataIdList, vectorType string) error {
+	_, err := m.
 		Where(`data_id`, `in`, dataIdList).
 		Where(`type`, `in`, vectorType).
 		Delete()

@@ -11,5 +11,6 @@
   "client_download": "Client Download",
   "sensitive_word_management": "Sensitive Word Management",
   "prompt_template_library": "Prompt Template Library",
-  "official_account_management": "Official Account Management"
+  "official_account_management": "Official Account Management",
+  "error_query": "Error Lookup"
 }

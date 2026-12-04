@@ -132,6 +132,15 @@ export default {
             title: 'routes.basic.official_account_management',
             activeMenu: '/user'
           }
+        },
+        {
+          path: '/user/error-query',
+          name: 'userErrorQuery',
+          component: () => import('../views/user/error-query/index.vue'),
+          meta: {
+            title: 'routes.basic.error_query',
+            activeMenu: '/user'
+          }
         }
       ]
     }

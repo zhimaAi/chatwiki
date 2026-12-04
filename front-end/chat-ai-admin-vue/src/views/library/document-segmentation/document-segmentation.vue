@@ -387,6 +387,18 @@ const getDocumentStatus = () => {
       }
     }
 
+    let canRetryQAGroupImport = false
+    if (status == 3 && library_type.value == 2 && res.data.async_split_params) {
+      try {
+        const group = JSON.parse(res.data.async_split_params)
+        canRetryQAGroupImport = Boolean(
+          group?.qa_group_primary_column || group?.qa_group_primary_marker || group?.qa_group_column || group?.qa_group_marker
+        )
+      } catch {
+        canRetryQAGroupImport = false
+      }
+    }
+
     // await getInfo(res.data.library_id)
     if (status == 0) {
       loopNumber++
@@ -400,7 +412,7 @@ const getDocumentStatus = () => {
       setTimeout(() => {
         getDocumentStatus()
       }, 1000)
-    } else if (status == 4 || status == 2) {
+    } else if (status == 4 || status == 2 || canRetryQAGroupImport) {
       spinning.value = false
       settingMode.value = parseInt(res.data.is_table_file)
       library_id = res.data.library_id

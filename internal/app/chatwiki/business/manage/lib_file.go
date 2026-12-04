@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -177,6 +178,14 @@ func addLibFile(multipartForm *multipart.Form, lang string, userId, libraryId, l
 	pdfParseType := cast.ToInt(addFileParam.PdfParseType)
 	// QA library (libraryType == define.QALibraryType): groupId is chat_ai_library_file.group_id and chat_ai_library_file_data.group_id
 	groupId := max(0, cast.ToInt(addFileParam.GroupId))
+	if addFileParam.qaGroupMode != "" {
+		if err := checkQAGroupImport(multipartForm, userId, libraryId, libraryType, docType, isQaDoc, lang, addFileParam); err != nil {
+			return nil, err
+		}
+		if addFileParam.qaGroupMode == qaGroupModeTemplate {
+			groupId = 0
+		}
+	}
 	officialArticleId := strings.TrimSpace(addFileParam.OfficialArticleId)
 	officialArticleUpdateTime := cast.ToInt64(addFileParam.OfficialArticleUpdateTime)
 	feishuDocumentIdList := strings.TrimSpace(addFileParam.FeishuDocumentIdList)
@@ -436,6 +445,7 @@ func addLibFile(multipartForm *multipart.Form, lang string, userId, libraryId, l
 	fileIds := make([]int64, 0)
 	var autoSplit bool
 	splitParams := common.DefaultSplitParams()
+	splitParams.QAImportGroup = addFileParam.qaGroup
 	// question and answer to auto learning
 	if len(libraryFiles) == 1 {
 		autoSplit = true
@@ -506,6 +516,9 @@ func addLibFile(multipartForm *multipart.Form, lang string, userId, libraryId, l
 			`official_article_id`:          officialArticleId,
 			`official_article_update_time`: officialArticleUpdateTime,
 			`thumb_path`:                   thumbPath,
+		}
+		if splitParams.QAImportGroup != (define.QAImportGroup{}) {
+			insData["async_split_params"] = tool.JsonEncodeNoError(splitParams.QAImportGroup)
 		}
 		if define.IsPdfFile(uploadInfo.Ext) {
 			page, err := api.PageCountFile(common.GetFileByLink(uploadInfo.Link))
@@ -629,7 +642,12 @@ func addLibFile(multipartForm *multipart.Form, lang string, userId, libraryId, l
 			}
 			continue
 		}
-		if autoSplit {
+		if splitParams.QAImportGroup != (define.QAImportGroup{}) {
+			if err := common.StartQAGroupImport(userId, int(fileId), splitParams, lang); err != nil {
+				logs.Error(err.Error())
+				return nil, errors.New(i18n.Show(lang, `sys_err`))
+			}
+		} else if autoSplit {
 			go common.AutoSplitLibFile(userId, int(fileId), splitParams)
 		}
 	}
@@ -715,8 +733,106 @@ func AddLibraryFile(c *gin.Context) {
 		return
 	}
 	req.DocType = c.DefaultPostForm(`doc_type`, cast.ToString(define.DocTypeLocal))
+	req.qaGroupMode = c.PostForm("qa_group_mode")
+	if req.qaGroupMode != "" {
+		req.qaGroup = define.QAImportGroup{
+			Column:          strings.TrimSpace(c.PostForm("qa_group_column")),
+			Marker:          strings.TrimSpace(c.PostForm("qa_group_marker")),
+			PrimaryColumn:   strings.TrimSpace(c.PostForm("qa_group_primary_column")),
+			SecondaryColumn: strings.TrimSpace(c.PostForm("qa_group_secondary_column")),
+			PrimaryMarker:   strings.TrimSpace(c.PostForm("qa_group_primary_marker")),
+			SecondaryMarker: strings.TrimSpace(c.PostForm("qa_group_secondary_marker")),
+		}
+	}
 	data, httpStatus, err := BridgeAddLibraryFile(adminUserId, userId, common.GetLang(c), &req, nil, c)
 	common.FmtBridgeResponse(c, data, httpStatus, err)
+}
+
+const (
+	qaGroupModeFixed    = "fixed"
+	qaGroupModeTemplate = "template"
+)
+
+func checkQAGroupImport(form *multipart.Form, adminID, libraryID, libraryType, docType, isQaDoc int, lang string, req *BridgeAddLibraryFileReq) error {
+	invalid := func(field string) error { return errors.New(i18n.Show(lang, "param_invalid", field)) }
+	if libraryType != define.QALibraryType || docType != define.DocTypeLocal || isQaDoc != define.DocTypeQa {
+		return invalid("qa_group_mode")
+	}
+	group := req.qaGroup
+	switch req.qaGroupMode {
+	case qaGroupModeFixed:
+		if group != (define.QAImportGroup{}) {
+			return invalid("qa_group_mode")
+		}
+		id, err := strconv.Atoi(req.GroupId)
+		if err != nil || id < 0 {
+			return invalid("group_id")
+		}
+		if id == 0 {
+			return nil
+		}
+		found, err := msql.Model("chat_ai_library_group", define.Postgres).
+			Where("admin_user_id", cast.ToString(adminID)).
+			Where("library_id", cast.ToString(libraryID)).
+			Where("group_type", cast.ToString(define.LibraryGroupTypeQA)).
+			Where("id", cast.ToString(id)).Value("id")
+		if err != nil {
+			logs.Error(err.Error())
+			return errors.New(i18n.Show(lang, "sys_err"))
+		}
+		if found == "" {
+			return invalid("group_id")
+		}
+		return nil
+	case qaGroupModeTemplate:
+		if form == nil || len(form.File["library_files"]) != 1 || form.File["library_files"][0] == nil {
+			return invalid("library_files")
+		}
+		if group.Hierarchical() && (group.Column != "" || group.Marker != "") {
+			return invalid("qa_group_mode")
+		}
+		header := form.File["library_files"][0]
+		ext := strings.TrimPrefix(filepath.Ext(header.Filename), ".")
+		groupColumns, groupMarkers := group.Columns(), group.Markers()
+		if define.IsDocxFile(ext) {
+			question, answer := strings.TrimSpace(req.QuestionLable), strings.TrimSpace(req.AnswerLable)
+			if groupColumns != [2]string{} || groupMarkers[0] == "" || question == "" || answer == "" {
+				return invalid("qa_group_marker")
+			}
+			labels := []string{question, strings.TrimSpace(req.SimilarLabel), answer}
+			for _, marker := range groupMarkers {
+				if marker == "" {
+					continue
+				}
+				if utf8.RuneCountInString(marker) > 100 || strings.ContainsAny(marker, "\r\n\x00") {
+					return invalid("qa_group_marker")
+				}
+				for _, label := range labels {
+					if label != "" && (strings.HasPrefix(label, marker) || strings.HasPrefix(marker, label)) {
+						return invalid("qa_group_marker")
+					}
+				}
+				labels = append(labels, marker)
+			}
+			return nil
+		}
+		question, answer := strings.TrimSpace(req.QuestionColumn), strings.TrimSpace(req.AnswerColumn)
+		if !define.IsTableFile(ext) || groupMarkers != [2]string{} || groupColumns[0] == "" ||
+			question == "" || answer == "" {
+			return invalid("qa_group_column")
+		}
+		columns, err := common.ReadQAImportHeader(header)
+		if err != nil {
+			logs.Error(err.Error())
+			return errors.New(i18n.Show(lang, "file_err"))
+		}
+		if _, err := common.QAGroupColumnIndexes(groupColumns, len(columns), question, answer, strings.TrimSpace(req.SimilarColumn)); err != nil {
+			return invalid("qa_group_column")
+		}
+		return nil
+	default:
+		return invalid("qa_group_mode")
+	}
 }
 
 func DelLibraryFile(c *gin.Context) {
@@ -1141,6 +1257,27 @@ func SaveLibFileSplit(c *gin.Context) {
 		common.FmtError(c, `param_invalid`, `ai_chunk_reasoning_effort`)
 		return
 	}
+	if splitParams.IsQaDoc == define.DocTypeQa && pdfPageNum == 0 {
+		info, err := common.GetLibFileInfo(fileId, userId)
+		group, decodeErr := common.QAImportGroupForFile(info)
+		if err != nil || decodeErr != nil {
+			common.FmtError(c, "sys_err")
+			return
+		}
+		if group != (define.QAImportGroup{}) {
+			splitParams.QAImportGroup = group
+			splitParams.ChunkType = define.ChunkTypeNormal
+			splitParams.QaIndexType = qaIndexType
+			if splitParams.ChunkAsync {
+				if err := common.StartQAGroupImport(userId, fileId, splitParams, common.GetLang(c)); err != nil {
+					common.FmtBridgeResponse(c, nil, -1, err)
+					return
+				}
+				common.FmtOk(c, nil)
+				return
+			}
+		}
+	}
 	if splitParams.ChunkAsync {
 		saveLibFileSplitAsync(c)
 		return
@@ -1170,9 +1307,25 @@ func SaveLibFileSplit(c *gin.Context) {
 		}
 	}
 
+	parsedList := list
+	if splitParams.QAImportGroup != (define.QAImportGroup{}) {
+		list = nil
+	}
 	if err = tool.JsonDecodeUseNumber(c.PostForm(`list`), &list); err != nil {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_invalid`, `list`))))
 		return
+	}
+	if splitParams.QAImportGroup != (define.QAImportGroup{}) {
+		seen := make(map[int]bool, len(list))
+		for i := range list {
+			number := list[i].Number
+			if number <= 0 || number > len(parsedList) || seen[number] {
+				common.FmtError(c, "param_invalid", "list")
+				return
+			}
+			seen[number] = true
+			list[i].QAGroupPath = parsedList[number-1].QAGroupPath
+		}
 	}
 	if fileId <= 0 || wordTotal <= 0 || len(list) == 0 {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
@@ -1682,37 +1835,25 @@ func ReadLibFileExcelTitle(c *gin.Context) {
 			common.FmtError(c, `upload_empty`)
 			return
 		}
-		uploadInfo, err := common.ReadUploadedFile(fileHeader, define.LibFileLimitSize, define.FormFileAllowExt)
+		titles, err := common.ReadQAImportHeader(fileHeader)
 		if err != nil {
 			logs.Error(err.Error())
 			common.FmtError(c, `file_err`)
 			return
 		}
-		if uploadInfo == nil || uploadInfo.Columns == "" {
+		if len(titles) == 0 {
 			common.FmtError(c, `upload_empty`)
 			return
 		}
 
-		splitData := strings.Split(uploadInfo.Columns, "\r\n")
-		title := make([]string, 0)
-		var data = make(map[string]string)
-		for key, item := range splitData {
-			upData := strings.Split(item, ",")
-			if len(upData) < len(title) {
-				continue
+		data := make(map[string]string, len(titles))
+		for i, title := range titles {
+			column, err := common.IdentifierFromColumnIndex(i)
+			if err != nil {
+				common.FmtError(c, "sys_err")
+				return
 			}
-			if key == 0 {
-				title = upData
-				for i, v := range title {
-					column, err := common.IdentifierFromColumnIndex(i)
-					if err != nil {
-						c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-						return
-					}
-					data[column] = v
-				}
-				break
-			}
+			data[column] = title
 		}
 		common.FmtOk(c, data)
 		return

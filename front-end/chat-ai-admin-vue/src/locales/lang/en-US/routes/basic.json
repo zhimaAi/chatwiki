@@ -40,6 +40,7 @@
   "sensitive_word_management": "Sensitive Word Management",
   "prompt_template_library": "Prompt Template Library",
   "official_account_management": "Official Account Management",
+  "error_query": "Error Lookup",
   "ai_extract_faq": "AI Extract FAQ",
   "real_time_chat": "Real-time Chat",
   "database": "Database",

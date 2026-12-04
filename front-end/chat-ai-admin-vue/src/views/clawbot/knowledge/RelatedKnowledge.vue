@@ -136,6 +136,7 @@ const formState = reactive({
   meta_search_condition_list: "",
   rrf_weight: {},
   recall_neighbor_switch: false,
+  recall_group_info_switch: false,
   recall_neighbor_before_num: 1,
   recall_neighbor_after_num: 1,
   library_search_type: 'fullTextSearch'
@@ -239,6 +240,7 @@ const onChangeRecallSettings = (data) => {
   formState.meta_search_condition_list = data.meta_search_condition_list
   formState.rrf_weight = data.rrf_weight
   formState.recall_neighbor_switch = data.recall_neighbor_switch
+  formState.recall_group_info_switch = data.recall_group_info_switch
   formState.recall_neighbor_top_k = data.recall_neighbor_top_k
   formState.recall_neighbor_before_num = data.recall_neighbor_before_num
   formState.recall_neighbor_after_num = data.recall_neighbor_after_num
@@ -264,6 +266,7 @@ const onSave = async () => {
   partialData.meta_search_condition_list = localState.meta_search_condition_list
   partialData.rrf_weight = JSON.stringify(localState.rrf_weight || {})
   partialData.recall_neighbor_switch = localState.recall_neighbor_switch
+  partialData.recall_group_info_switch = localState.recall_group_info_switch
   partialData.recall_neighbor_top_k = localState.recall_neighbor_top_k
   partialData.recall_neighbor_before_num = localState.recall_neighbor_before_num
   partialData.recall_neighbor_after_num = localState.recall_neighbor_after_num
@@ -332,6 +335,7 @@ watchEffect(() => {
   formState.meta_search_condition_list = info.meta_search_condition_list
   formState.rrf_weight = info.rrf_weight != '' && info.rrf_weight ? JSON.parse(info.rrf_weight) : { vector: 0, search: 0 }
   formState.recall_neighbor_switch = info.recall_neighbor_switch
+  formState.recall_group_info_switch = info.recall_group_info_switch
   formState.recall_neighbor_top_k = info.recall_neighbor_top_k
   formState.recall_neighbor_before_num = info.recall_neighbor_before_num
   formState.recall_neighbor_after_num = info.recall_neighbor_after_num

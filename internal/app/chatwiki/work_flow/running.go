@@ -25,6 +25,8 @@ import (
 	"github.com/zhimaAi/llm_adaptor/v2/chat"
 )
 
+var errWorkflowTimeout = fmt.Errorf("workflow execution timeout: %w", context.Canceled)
+
 type Draft struct {
 	IsDraft      bool
 	NodeMaps     map[string]msql.Params
@@ -72,8 +74,6 @@ type WorkFlow struct {
 	EndTime          int
 	context          context.Context
 	cancel           context.CancelFunc
-	ticker           *time.Ticker //Workflow timeout
-	isTimeout        bool
 	global           common.SimpleFields
 	output           common.SimpleFields
 	input            common.SimpleFields
@@ -91,6 +91,10 @@ type WorkFlow struct {
 	LoopIntermediate LoopIntermediate //Intermediate variable; currently only for loop nodes, used in variable assignment
 	isStorage        bool
 	replyContentList []common.ReplyContent // child replies survive replacement of the current node output
+}
+
+func (flow *WorkFlow) timedOut() bool {
+	return context.Cause(flow.context) == errWorkflowTimeout
 }
 
 func (flow *WorkFlow) Logs(format string, a ...any) {
@@ -202,7 +206,7 @@ func (flow *WorkFlow) Running() (err error) {
 		if len(flow.output) > 0 {
 			flow.Logs(`Output variables:%s`, tool.JsonEncodeNoError(flow.output))
 		}
-		if flow.isTimeout || err != nil || len(nextNodeKey) == 0 || flow.isStorage {
+		if flow.timedOut() || err != nil || len(nextNodeKey) == 0 || flow.isStorage {
 			break //end
 		}
 		//cross-node reliable stop path: poll DB status so a stop request that
@@ -432,14 +436,16 @@ func RunningWorkFlow(params *WorkFlowParams, startNodeKey string) (*WorkFlow, er
 	if params != nil && params.ChatRequestParam != nil && params.ChatRequestParam.StopCtx != nil {
 		parentCtx = params.ChatRequestParam.StopCtx
 	}
-	ctx, cancel := context.WithCancel(parentCtx)
+	ctx, cancel := context.WithCancelCause(parentCtx)
+	defer cancel(nil)
+	ticker := time.NewTicker(30 * time.Minute)
+	defer ticker.Stop()
 	flow := &WorkFlow{
 		params:      params,
 		nodeLogs:    make([]common.NodeLog, 0),
 		StartTime:   tool.Time2Int(),
 		context:     ctx,
-		cancel:      cancel,
-		ticker:      time.NewTicker(time.Minute * 30),     //DIY
+		cancel:      func() { cancel(nil) },
 		global:      common.SimpleFields{},                //no system global variables anymore
 		outputs:     make(map[string]common.SimpleFields), //record variables output by each node
 		inputs:      make(map[string]common.SimpleFields), //input parameters
@@ -464,17 +470,13 @@ func RunningWorkFlow(params *WorkFlowParams, startNodeKey string) (*WorkFlow, er
 			flow.LogID = logID
 		}
 	}
-	go func(flow *WorkFlow) {
-		defer flow.ticker.Stop()
+	go func() {
 		select {
-		case <-flow.context.Done():
-			return //workflow finished
-		case <-flow.ticker.C:
+		case <-ctx.Done():
+		case <-ticker.C:
+			cancel(errWorkflowTimeout)
 		}
-		flow.Logs(`Workflow execution timeout...`)
-		flow.isTimeout = true
-		flow.cancel()
-	}(flow)
+	}()
 
 	//Inject variables when testing loop node standalone
 	if flow.params.IsTestLoopNodeRun {
@@ -484,17 +486,8 @@ func RunningWorkFlow(params *WorkFlowParams, startNodeKey string) (*WorkFlow, er
 	} else {
 		err = flow.Running() //run workflow
 	}
-	transferred := flow.applyManualTransfer()
-	if transferred {
-		err = nil
-	}
-	if err == nil && !transferred { //additional validation logic
-		if flow.isTimeout {
-			err = errors.New(i18n.Show(flow.params.Lang, "workflow_execution_timeout"))
-		} else if !flow.isFinish && !flow.isStopped {
-			err = errors.New(i18n.Show(flow.params.Lang, "workflow_not_reach_end_node"))
-		}
-	}
+	flow.cancel()
+	err = flow.terminalError(err, flow.applyManualTransfer())
 	// pause-feature (B2): treat client abort the same as stop-request — write stopped
 	// terminal status and DO NOT save QuestionNode storage. This is needed because
 	// QuestionNode breaks out of Running() loop via isStorage check (running.go:167),
@@ -520,6 +513,27 @@ func RunningWorkFlow(params *WorkFlowParams, startNodeKey string) (*WorkFlow, er
 		go flow.Ending() //record runtime logs
 	}
 	return flow, err //return data
+}
+
+func (flow *WorkFlow) terminalError(err error, transferred bool) error {
+	timedOut := flow.timedOut()
+	if timedOut {
+		flow.Logs(`Workflow execution timeout...`)
+	}
+	if transferred {
+		return nil
+	}
+	if timedOut && (err == nil || errors.Is(err, context.Canceled)) {
+		timeoutErr := common.WithChatReplyErrorCode(errors.New(i18n.Show(flow.params.Lang, "workflow_execution_timeout")), common.ChatReplyErrFlowTimeout)
+		if err != nil {
+			return fmt.Errorf("%w: %w", timeoutErr, err)
+		}
+		return timeoutErr
+	}
+	if err == nil && !flow.isFinish && !flow.isStopped {
+		return errors.New(i18n.Show(flow.params.Lang, "workflow_not_reach_end_node"))
+	}
+	return err
 }
 
 func BaseCallWorkFlow(params *WorkFlowParams) (flow *WorkFlow, nodeLogs []common.NodeLog, err error) {
@@ -568,6 +582,9 @@ func CallWorkFlow(params *WorkFlowParams, debugLog *[]any, monitor *common.Monit
 		}
 	}
 	if flow == nil || err != nil {
+		if flow != nil && err != nil {
+			err = common.WithChatReplyErrorCode(err, common.ChatReplyErrFlowRun)
+		}
 		if transferred {
 			content = manualContent
 		}
@@ -581,7 +598,7 @@ func CallWorkFlow(params *WorkFlowParams, debugLog *[]any, monitor *common.Monit
 			// content lives in caller's out.replyContentList (via ImmediatelyReplyHandle).
 			return
 		}
-		err = errors.New(i18n.Show(params.Lang, "workflow_no_reply_content"))
+		err = common.WithChatReplyErrorCode(errors.New(i18n.Show(params.Lang, "workflow_no_reply_content")), common.ChatReplyErrFlowNoReply)
 		return
 	}
 	requestTime = cast.ToInt64(flow.output[`special.llm_request_time`].GetVal(common.TypNumber))

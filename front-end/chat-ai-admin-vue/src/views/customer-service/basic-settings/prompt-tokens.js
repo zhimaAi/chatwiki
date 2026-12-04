@@ -3,6 +3,7 @@ export function getPromptOptions(variables = [], cards = []) {
     variables: [
       { id: 'system_current_time', label: '当前时间-系统变量', name: '当前时间', description: '系统变量', value: '【system_var:current_time】' },
       { id: 'system_current_date', label: '当前日期-系统变量', name: '当前日期', description: '系统变量', value: '【system_var:current_date】' },
+      { id: 'system_openid', label: 'openid - 系统变量', name: 'openid', description: '系统变量', value: '【system_var:openid】' },
       ...(variables || []).map(item => ({ ...item, label: item.variable_name || item.variable_key, name: item.variable_name || item.variable_key, description: item.variable_key, value: `【chat_variable:${item.variable_key}】` }))
     ],
     cards: (cards || []).map(item => ({ ...item, label: `小程序卡片：${item.title}`, value: `【mini_card:${item.id}】` }))

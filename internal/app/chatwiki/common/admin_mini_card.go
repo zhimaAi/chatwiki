@@ -237,16 +237,19 @@ func ValidateAdminMiniCards(adminUserID int, ids []int) (bool, error) {
 
 // SaveAdminMiniCardRelations replaces active mini card relations for one target object.
 func SaveAdminMiniCardRelations(adminUserID, libraryID int, targetType string, targetID int, miniCardIDs []int) error {
+	return saveAdminMiniCardRelations(msql.Model(TableAdminMiniCardRelation, define.Postgres), adminUserID, libraryID, targetType, targetID, miniCardIDs)
+}
+
+func saveAdminMiniCardRelations(model *msql.Builder, adminUserID, libraryID int, targetType string, targetID int, miniCardIDs []int) error {
 	if adminUserID <= 0 || targetID <= 0 || targetType == `` {
 		return nil
 	}
 	now := tool.Time2Int()
-	model := msql.Model(TableAdminMiniCardRelation, define.Postgres).
+	activeRelations, err := model.
 		Where(`admin_user_id`, cast.ToString(adminUserID)).
 		Where(`target_type`, targetType).
 		Where(`target_id`, cast.ToString(targetID)).
-		Where(`delete_time`, `0`)
-	activeRelations, err := model.Field(`mini_card_id`).Select()
+		Where(`delete_time`, `0`).Field(`mini_card_id`).Select()
 	if err != nil {
 		return err
 	}
@@ -265,7 +268,7 @@ func SaveAdminMiniCardRelations(adminUserID, libraryID int, targetType string, t
 		}
 	}
 	if len(deleteIDs) > 0 {
-		if _, err = msql.Model(TableAdminMiniCardRelation, define.Postgres).
+		if _, err = model.
 			Where(`admin_user_id`, cast.ToString(adminUserID)).
 			Where(`target_type`, targetType).
 			Where(`target_id`, cast.ToString(targetID)).
@@ -282,7 +285,7 @@ func SaveAdminMiniCardRelations(adminUserID, libraryID int, targetType string, t
 		if _, ok := activeCardIDs[miniCardID]; ok {
 			continue
 		}
-		if _, err = msql.Model(TableAdminMiniCardRelation, define.Postgres).Insert(msql.Datas{
+		if _, err = model.Insert(msql.Datas{
 			`admin_user_id`: adminUserID,
 			`mini_card_id`:  miniCardID,
 			`library_id`:    libraryID,
@@ -299,11 +302,15 @@ func SaveAdminMiniCardRelations(adminUserID, libraryID int, targetType string, t
 
 // ClearAdminMiniCardRelationsByTargetIds soft-deletes mini card relations for the given target IDs.
 func ClearAdminMiniCardRelationsByTargetIds(adminUserID int, targetType string, targetIDs []int) error {
+	return clearAdminMiniCardRelationsByTargetIDs(msql.Model(TableAdminMiniCardRelation, define.Postgres), adminUserID, targetType, targetIDs)
+}
+
+func clearAdminMiniCardRelationsByTargetIDs(model *msql.Builder, adminUserID int, targetType string, targetIDs []int) error {
 	if adminUserID <= 0 || targetType == `` || len(targetIDs) == 0 {
 		return nil
 	}
 	now := tool.Time2Int()
-	_, err := msql.Model(TableAdminMiniCardRelation, define.Postgres).
+	_, err := model.
 		Where(`admin_user_id`, cast.ToString(adminUserID)).
 		Where(`target_type`, targetType).
 		Where(`target_id`, `in`, joinAdminMiniCardIDs(targetIDs)).

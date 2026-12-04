@@ -261,6 +261,8 @@ type BridgeAddLibraryFileReq struct {
 	FeishuAppId               string `form:"feishu_app_id"`
 	FeishuAppSecret           string `form:"feishu_app_secret"`
 	ThumbPath                 string `form:"thumb_path"`
+	qaGroupMode               string
+	qaGroup                   define.QAImportGroup
 }
 
 func BridgeAddLibraryFile(adminUserId, loginUserId int, lang string, req *BridgeAddLibraryFileReq, chunkParam *define.ChunkParam, c *gin.Context) (map[string]any, int, error) {

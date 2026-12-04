@@ -7,23 +7,33 @@ import (
 	"chatwiki/internal/app/chatwiki/define"
 	"chatwiki/internal/app/chatwiki/i18n"
 	"chatwiki/internal/pkg/lib_define"
-	"regexp"
+	"strings"
+	"time"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/gin-contrib/sse"
+	"github.com/google/uuid"
 	"github.com/spf13/cast"
 	"github.com/zhimaAi/go_tools/logs"
 	"github.com/zhimaAi/go_tools/tool"
 )
 
-func SendDefaultUnknownQuestionPrompt(in *ChatInParam, out *ChatOutParam, errmsg string) {
+func SendDefaultUnknownQuestionPrompt(in *ChatInParam, out *ChatOutParam, err error, fallbackCode common.ChatReplyErrorCode) {
+	errmsg := err.Error()
 	in.Stream(sse.Event{Event: `error`, Data: `SYSERR:` + errmsg})
-	code := `unknown`
-	if ms := regexp.MustCompile(`ERROR\s+CODE:\s?(.*)`).FindStringSubmatch(errmsg); len(ms) > 1 {
-		code = ms[1]
+	code := common.ChatReplyErrorCodeOf(err, fallbackCode)
+	rid := strings.ReplaceAll(uuid.NewString(), `-`, ``)
+	record := define.ChatReplyErrorRecord{
+		RID: rid, AdminUserID: in.params.AdminUserId, ErrorCode: string(code), ErrorMsg: errmsg,
+		RobotID: cast.ToInt(in.params.Robot[`id`]), RobotName: in.params.Robot[`robot_name`],
+		ApplicationType: cast.ToInt(in.params.Robot[`application_type`]), Openid: in.params.Openid,
+		DialogueID: in.dialogueId, SessionID: in.sessionId, CustomerMessageID: out.cMsgId,
+		CreateTime: time.Now().Unix(),
 	}
-	logs.Error(`robot_id:%s,openid:%s,gpt_error:%s`, in.params.Robot[`id`], in.params.Openid, errmsg)
-	out.content = i18n.Show(in.params.Lang, `gpt_error`, code)
+	saveErr := common.SaveChatReplyError(record)
+	logs.Error(`rid:%s,error_code:%s,admin_user_id:%d,robot_id:%s,openid:%s,dialogue_id:%d,session_id:%d,customer_message_id:%d,gpt_error:%s,save_error:%v`,
+		rid, code, in.params.AdminUserId, in.params.Robot[`id`], in.params.Openid, in.dialogueId, in.sessionId, out.cMsgId, errmsg, saveErr)
+	out.content = i18n.Show(in.params.Lang, `gpt_error`, rid)
 	StreamContent(in, out.content)
 }
 
@@ -74,7 +84,7 @@ func DoRequestChatUnify(in *ChatInParam, out *ChatOutParam) {
 	out.content = out.chatResp.Result()
 	out.reasoningContent = out.chatResp.ReasoningContent()
 	if out.Error != nil {
-		SendDefaultUnknownQuestionPrompt(in, out, out.Error.Error())
+		SendDefaultUnknownQuestionPrompt(in, out, out.Error, common.ChatReplyErrChatRun)
 	} else {
 		if content, ok := common.ReplaceMiniCardMarkersForRobotPromptReply(in.params.AdminUserId, out.content); ok {
 			out.content = content

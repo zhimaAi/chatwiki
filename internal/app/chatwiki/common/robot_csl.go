@@ -243,20 +243,40 @@ func (libraryCsl *LibraryCsl) Import(lang string, adminUserId, userId int, cslId
 			logs.Error(err.Error())
 		}
 	}
-	// Knowledge base grouping information
-	for _, libGroup := range libraryCsl.LibGroups {
-		oldLibGroupId := cast.ToInt(libGroup[`id`])
-		libGroupData := msql.Datas{`admin_user_id`: adminUserId, `library_id`: newLibraryId}
-		for key, val := range libGroup {
-			if !tool.InArrayString(key, []string{`id`, `admin_user_id`, `library_id`}) {
-				libGroupData[key] = val
+	// Import first-level groups before remapping their children's parent IDs.
+	rootGroups := make(map[[2]int]int64)
+	for _, child := range []bool{false, true} {
+		for _, libGroup := range libraryCsl.LibGroups {
+			oldGroupID := cast.ToInt(libGroup[`id`])
+			oldParentID := cast.ToInt(libGroup[`parent_id`])
+			if (oldParentID > 0) != child {
+				continue
+			}
+			groupType := cast.ToInt(libGroup[`group_type`])
+			libGroupData := msql.Datas{`admin_user_id`: adminUserId, `library_id`: newLibraryId}
+			for key, val := range libGroup {
+				if !tool.InArrayString(key, []string{`id`, `admin_user_id`, `library_id`, `parent_id`}) {
+					libGroupData[key] = val
+				}
+			}
+			if child {
+				parentID := rootGroups[[2]int{oldParentID, groupType}]
+				if parentID == 0 {
+					logs.Error("cannot copy library group %d with parent %d", oldGroupID, oldParentID)
+					continue
+				}
+				libGroupData[`parent_id`] = parentID
+			}
+			newGroupID, err := msql.Model(`chat_ai_library_group`, define.Postgres).Insert(libGroupData, `id`)
+			if err != nil {
+				logs.Error(err.Error())
+				continue
+			}
+			cslIdMaps.LibGroups[oldGroupID] = int(newGroupID)
+			if !child {
+				rootGroups[[2]int{oldGroupID, groupType}] = newGroupID
 			}
 		}
-		newLibGroupId, err := msql.Model(`chat_ai_library_group`, define.Postgres).Insert(libGroupData, `id`)
-		if err != nil {
-			logs.Error(err.Error())
-		}
-		cslIdMaps.LibGroups[oldLibGroupId] = int(newLibGroupId)
 	}
 	// Knowledge base file information
 	for _, LibFile := range libraryCsl.LibFiles {
@@ -374,7 +394,6 @@ type FormCsl struct {
 	Form                msql.Params   `json:"form"`                  // Data table configuration information
 	FormEntry           []msql.Params `json:"form_entry"`            // Data table row data
 	FormField           []msql.Params `json:"form_field"`            // Data table field information
-	FormFieldValue      []msql.Params `json:"form_field_value"`      // Data table key-value pairs
 	FormFilter          []msql.Params `json:"form_filter"`           // Data table classification configuration
 	FormFilterCondition []msql.Params `json:"form_filter_condition"` // Data table classification conditions
 }
@@ -384,7 +403,6 @@ func BuildFormCsl(lang string, formId, adminUserId int, importData bool) (formCs
 		Form:                make(msql.Params),
 		FormEntry:           make([]msql.Params, 0),
 		FormField:           make([]msql.Params, 0),
-		FormFieldValue:      make([]msql.Params, 0),
 		FormFilter:          make([]msql.Params, 0),
 		FormFilterCondition: make([]msql.Params, 0),
 	}
@@ -404,37 +422,24 @@ func BuildFormCsl(lang string, formId, adminUserId int, importData bool) (formCs
 		return
 	}
 	formCsl.Form = form
-	// Data table row data
-	if importData {
-		formEntry, sqlErr := msql.Model(`form_entry`, define.Postgres).
-			Where(`form_id`, cast.ToString(formId)).Where(`delete_time`, `0`).Order(`id`).Select()
-		if sqlErr != nil {
-			err = sqlErr
-			return
-		}
-		formCsl.FormEntry = formEntry
-	}
-	// Data table field information
-	formField, sqlErr := msql.Model(`form_field`, define.Postgres).
-		Where(`form_id`, cast.ToString(formId)).Order(`id`).Select()
+	formFields, sqlErr := msql.Model(`form_field`, define.Postgres).
+		Where(`admin_user_id`, cast.ToString(adminUserId)).Where(`form_id`, cast.ToString(formId)).
+		Order(`id`).Select()
 	if sqlErr != nil {
-		err = sqlErr
-		return
+		return nil, sqlErr
 	}
-	formCsl.FormField = formField
-	// Data table key-value pairs
-	if len(formCsl.FormEntry) > 0 {
-		formEntryIds := make([]string, 0)
-		for _, item := range formCsl.FormEntry {
-			formEntryIds = append(formEntryIds, item[`id`])
+	formCsl.FormField = formFields
+
+	if importData {
+		m, err := FormEntryQuery(adminUserId, formId, 0, nil)
+		if err != nil {
+			return nil, err
 		}
-		formFieldValue, sqlErr := msql.Model(`form_field_value`, define.Postgres).
-			Where(`form_entry_id`, `in`, strings.Join(formEntryIds, `,`)).Order(`id`).Select()
-		if sqlErr != nil {
-			err = sqlErr
-			return
+		entries, err := m.Order(`id`).Select()
+		if err != nil {
+			return nil, err
 		}
-		formCsl.FormFieldValue = formFieldValue
+		formCsl.FormEntry = entries
 	}
 	// Data table classification configuration
 	formFilter, sqlErr := msql.Model(`form_filter`, define.Postgres).
@@ -462,6 +467,14 @@ func BuildFormCsl(lang string, formId, adminUserId int, importData bool) (formCs
 }
 
 func (formCsl *FormCsl) Import(adminUserId int, cslIdMaps *CslIdMaps) error {
+	m := msql.Model(`form`, define.Postgres)
+	if err := m.Begin(); err != nil {
+		return err
+	}
+	defer m.Rollback()
+	fieldIds := make(map[int]int, len(formCsl.FormField))
+	filterIds := make(map[int]int, len(formCsl.FormFilter))
+
 	// Data table configuration information
 	oldFormId := cast.ToInt(formCsl.Form[`id`])
 	formData := msql.Datas{`admin_user_id`: adminUserId}
@@ -481,7 +494,7 @@ func (formCsl *FormCsl) Import(adminUserId int, cslIdMaps *CslIdMaps) error {
 	}
 
 	// Validate table with same name
-	dbNameCount, err := msql.Model(`form`, define.Postgres).Where(`admin_user_id`, cast.ToString(adminUserId)).Where(`name`, `like`, realTableName).Count(`id`)
+	dbNameCount, err := m.Table(`form`).Where(`admin_user_id`, cast.ToString(adminUserId)).Where(`name`, `like`, realTableName).Count(`id`)
 	if err != nil {
 		logs.Error(err.Error())
 		return err
@@ -490,13 +503,10 @@ func (formCsl *FormCsl) Import(adminUserId int, cslIdMaps *CslIdMaps) error {
 		formData[`name`] = realTableName + "_" + cast.ToString(dbNameCount+1)
 	}
 
-	newFormId, err := msql.Model(`form`, define.Postgres).Insert(formData, `id`)
+	newFormId, err := m.Table(`form`).Insert(formData, `id`)
 	if err != nil {
 		return err
 	}
-	cslIdMaps.Forms[oldFormId] = int(newFormId)
-	// New table name
-	cslIdMaps.FormsName[int(newFormId)] = cast.ToString(formData[`name`])
 	// Data table field information
 	for _, formField := range formCsl.FormField {
 		oldFormFieldId := cast.ToInt(formField[`id`])
@@ -506,41 +516,38 @@ func (formCsl *FormCsl) Import(adminUserId int, cslIdMaps *CslIdMaps) error {
 				formFieldData[key] = val
 			}
 		}
-		newFormFieldId, err := msql.Model(`form_field`, define.Postgres).Insert(formFieldData, `id`)
+		newFormFieldId, err := m.Table(`form_field`).Insert(formFieldData, `id`)
 		if err != nil {
 			return err
 		}
-		cslIdMaps.FormFields[oldFormFieldId] = int(newFormFieldId)
+		fieldIds[oldFormFieldId] = int(newFormFieldId)
 	}
 
-	// Data table row data
 	for _, formEntry := range formCsl.FormEntry {
-		oldFormEntryId := cast.ToInt(formEntry[`id`])
-		formEntryData := msql.Datas{`admin_user_id`: adminUserId, `form_id`: newFormId}
+		data := make(FormEntryData)
+		if raw, ok := formEntry[`entry_data`]; ok && raw != `` {
+			decoded, err := DecodeFormEntryData(raw)
+			if err != nil {
+				return err
+			}
+			for oldFieldId, value := range decoded {
+				newFieldId, exists := fieldIds[cast.ToInt(oldFieldId)]
+				if exists {
+					data[cast.ToString(newFieldId)] = value
+				}
+			}
+		}
+		encoded, err := tool.JsonEncode(data)
+		if err != nil {
+			return err
+		}
+		formEntryData := msql.Datas{`admin_user_id`: adminUserId, `form_id`: newFormId, `entry_data`: encoded}
 		for key, val := range formEntry {
-			if !tool.InArrayString(key, []string{`id`, `admin_user_id`, `form_id`}) {
+			if !tool.InArrayString(key, []string{`id`, `admin_user_id`, `form_id`, `entry_data`}) {
 				formEntryData[key] = val
 			}
 		}
-		newFormEntryId, err := msql.Model(`form_entry`, define.Postgres).Insert(formEntryData, `id`)
-		if err != nil {
-			return err
-		}
-		cslIdMaps.FormEntrys[oldFormEntryId] = int(newFormEntryId)
-	}
-
-	// Data table key-value pairs
-	for _, formFieldValue := range formCsl.FormFieldValue {
-		formEntryId := cslIdMaps.FormEntrys[cast.ToInt(formFieldValue[`form_entry_id`])]
-		formFieldId := cslIdMaps.FormFields[cast.ToInt(formFieldValue[`form_field_id`])]
-		formFieldValueData := msql.Datas{`admin_user_id`: adminUserId, `form_entry_id`: formEntryId, `form_field_id`: formFieldId}
-		for key, val := range formFieldValue {
-			if !tool.InArrayString(key, []string{`id`, `admin_user_id`, `form_entry_id`, `form_field_id`}) {
-				formFieldValueData[key] = val
-			}
-		}
-		_, err = msql.Model(`form_field_value`, define.Postgres).Insert(formFieldValueData, `id`)
-		if err != nil {
+		if _, err := m.Table(`form_entry`).Insert(formEntryData); err != nil {
 			return err
 		}
 	}
@@ -553,26 +560,40 @@ func (formCsl *FormCsl) Import(adminUserId int, cslIdMaps *CslIdMaps) error {
 				formFilterData[key] = val
 			}
 		}
-		newFormFilterId, err := msql.Model(`form_filter`, define.Postgres).Insert(formFilterData, `id`)
+		newFormFilterId, err := m.Table(`form_filter`).Insert(formFilterData, `id`)
 		if err != nil {
 			return err
 		}
-		cslIdMaps.FormFilters[oldFormFilterId] = int(newFormFilterId)
+		filterIds[oldFormFilterId] = int(newFormFilterId)
 	}
 	// Data table classification conditions
 	for _, formFilterCondition := range formCsl.FormFilterCondition {
-		formFilterId := cslIdMaps.FormFilters[cast.ToInt(formFilterCondition[`form_filter_id`])]
-		formFieldId := cslIdMaps.FormFields[cast.ToInt(formFilterCondition[`form_field_id`])]
+		formFilterId := filterIds[cast.ToInt(formFilterCondition[`form_filter_id`])]
+		formFieldId := fieldIds[cast.ToInt(formFilterCondition[`form_field_id`])]
 		formFilterConditionData := msql.Datas{`form_filter_id`: formFilterId, `form_field_id`: formFieldId}
 		for key, val := range formFilterCondition {
 			if !tool.InArrayString(key, []string{`id`, `form_filter_id`, `form_field_id`}) {
 				formFilterConditionData[key] = val
 			}
 		}
-		_, err = msql.Model(`form_filter_condition`, define.Postgres).Insert(formFilterConditionData, `id`)
+		_, err = m.Table(`form_filter_condition`).Insert(formFilterConditionData, `id`)
 		if err != nil {
 			return err
 		}
+	}
+	if err := m.Commit(); err != nil {
+		return err
+	}
+	cslIdMaps.Forms[oldFormId] = int(newFormId)
+	if cslIdMaps.FormsName == nil {
+		cslIdMaps.FormsName = make(map[int]string)
+	}
+	cslIdMaps.FormsName[int(newFormId)] = cast.ToString(formData[`name`])
+	for oldId, newId := range fieldIds {
+		cslIdMaps.FormFields[oldId] = newId
+	}
+	for oldId, newId := range filterIds {
+		cslIdMaps.FormFilters[oldId] = newId
 	}
 	return nil
 }
@@ -584,7 +605,6 @@ type CslIdMaps struct {
 	LibGroups   map[int]int    // Knowledge base segment grouping ID (old=>new)
 	FileDocs    map[int]int    // External document file ID (old=>new)
 	Forms       map[int]int    // Data table ID (old=>new)
-	FormEntrys  map[int]int    // Data table row data ID (old=>new)
 	FormFields  map[int]int    // Data table field ID (old=>new)
 	FormFilters map[int]int    // Data table classification ID (old=>new)
 	Workflows   map[int]int    // Workflow ID (old=>new)
@@ -599,7 +619,6 @@ func NewCslIdMaps() *CslIdMaps {
 		LibGroups:   make(map[int]int),
 		FileDocs:    make(map[int]int),
 		Forms:       make(map[int]int),
-		FormEntrys:  make(map[int]int),
 		FormFields:  make(map[int]int),
 		FormFilters: make(map[int]int),
 		Workflows:   make(map[int]int),

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -32,6 +33,14 @@ type metaSearchCondition struct {
 	Op    int    `json:"op"`             // define.MetaOp*
 	Value string `json:"value"`          //can be empty (empty/not-empty operators)
 	Tags  any    `json:"tags,omitempty"` //temporary data used by frontend
+}
+
+func parseRecallGroupInfoSwitch(raw string) (bool, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == `` {
+		return false, nil
+	}
+	return strconv.ParseBool(raw)
 }
 
 // welcomes decode
@@ -373,6 +382,11 @@ func SaveRobot(c *gin.Context) {
 	topK := cast.ToInt(c.DefaultPostForm(`top_k`, `5`))
 	similarity := cast.ToFloat32(c.DefaultPostForm(`similarity`, `0.6`))
 	recallNeighborSwitch := cast.ToBool(c.DefaultPostForm(`recall_neighbor_switch`, `true`))
+	recallGroupInfoSwitch, err := parseRecallGroupInfoSwitch(c.PostForm(`recall_group_info_switch`))
+	if err != nil {
+		common.FmtError(c, `param_invalid`, `recall_group_info_switch`)
+		return
+	}
 	recallNeighborBeforeNum := cast.ToInt(c.DefaultPostForm(`recall_neighbor_before_num`, cast.ToString(common.DefaultCallbackNeighborBeforeDefault)))
 	recallNeighborAfterNum := cast.ToInt(c.DefaultPostForm(`recall_neighbor_after_num`, cast.ToString(common.DefaultCallbackNeighborAfterDefault)))
 	recallNeighborTopK := cast.ToInt(c.DefaultPostForm(`recall_neighbor_top_k`, cast.ToString(common.DefaultCallbackNeighborTopKDefault)))
@@ -760,6 +774,7 @@ func SaveRobot(c *gin.Context) {
 		`top_k`:                                  topK,
 		`similarity`:                             similarity,
 		`recall_neighbor_switch`:                 recallNeighborSwitch,
+		`recall_group_info_switch`:               recallGroupInfoSwitch,
 		`recall_neighbor_before_num`:             recallNeighborBeforeNum,
 		`recall_neighbor_after_num`:              recallNeighborAfterNum,
 		`recall_neighbor_top_k`:                  recallNeighborTopK,

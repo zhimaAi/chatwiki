@@ -4,11 +4,7 @@
       <div class="form-item">
         <div class="form-label">{{ t('label_group_name') }}：</div>
         <div class="form-content">
-          <a-select v-model:value="formState.group_id" style="width: 100%" :placeholder="t('ph_select_group')">
-            <a-select-option v-for="item in groupLists" :value="item.id">{{
-              item.group_name
-            }}</a-select-option>
-          </a-select>
+          <LibraryGroupSelect v-model:value="formState.group_id" :groups="groupLists" style="width: 100%" :placeholder="t('ph_select_group')" :label="t('label_group_name')" />
         </div>
       </div>
     </a-modal>
@@ -16,6 +12,7 @@
 </template>
 
 <script setup>
+import LibraryGroupSelect from '@/views/library/library-details/components/library-group-select.vue'
 import { ref, reactive } from 'vue'
 import { relationLibraryGroup, getLibraryGroup } from '@/api/library'
 import { message } from 'ant-design-vue'
@@ -83,8 +80,12 @@ defineExpose({
   display: flex;
   align-items: center;
   margin: 24px 0;
+  .form-label {
+    flex-shrink: 0;
+  }
   .form-content {
     flex: 1;
+    min-inline-size: 0;
   }
 }
 </style>

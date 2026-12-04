@@ -1,32 +1,33 @@
 <template>
   <div class="chat-page">
-    <aside class="chat-left" :class="{ 'is-wide': isNonChineseLocale }">
-      <div class="chat-toolbar">
-        <div class="toolbar-title">
-          <svg-icon name="chat-plus" size="16" />
-          <span>{{ agentT('title_conversation') }}</span>
+    <ConversationLayout
+      :new-chat-disabled="!robotReady || (chatLoading && Number(dialogue_id) === 0)"
+      :new-chat-busy="!robotReady || chatLoading"
+      @new-chat="openNewChat"
+      @resize="chatListRef?.refresh()"
+    >
+      <template #sidebar>
+        <div class="chat-history-wrapper">
+          <ChatList ref="chatListRef" :key="identityVersion" :list="myChatList" :active="dialogue_id" @openChat="handleOpenChat" @onScrollEnd="loadMoreChats" />
+          <div v-if="robotReady && !myChatList.length && !myChatListLoading && !myChatListError" class="empty-list">
+            {{ t('empty_chat_list') }}
+          </div>
         </div>
-        <!-- 历史会话加载时用 aria-disabled 保持按钮外观，点击仍由 openNewChat 的加载守卫拦截。 -->
-        <a-button
-          type="primary"
-          :disabled="!robotReady || (chatLoading && Number(dialogue_id) === 0)"
-          :aria-disabled="!robotReady || chatLoading"
-          @click="openNewChat"
-        >
-          <PlusOutlined />{{ t('new_chat') }}
+        <div v-if="myChatListLoading" class="list-loading"><a-spin size="small" /></div>
+        <a-button v-else-if="robotReady && myChatListHasMore" type="text" @click="loadMoreChats">
+          {{ t('load_more') }}
         </a-button>
-      </div>
-      <div class="chat-history-wrapper">
-        <ChatList :key="identityVersion" :list="myChatList" :active="dialogue_id" @openChat="handleOpenChat" @onScrollEnd="loadMoreChats" />
-        <div v-if="robotReady && !myChatList.length && !myChatListLoading && !myChatListError" class="empty-list">
-          {{ t('empty_chat_list') }}
-        </div>
-      </div>
-      <div v-if="myChatListLoading" class="list-loading"><a-spin size="small" /></div>
-      <a-button v-else-if="robotReady && myChatListHasMore" type="text" @click="loadMoreChats">
-        {{ t('load_more') }}
-      </a-button>
-    </aside>
+      </template>
+      <template #header>
+        <ConversationBar
+          v-if="!showEmptyState && activeChatTitle && primaryLibrary"
+          :title="activeChatTitle"
+          :primaryLibrary="primaryLibrary"
+          :extraLibraryCount="Math.max(selectedLibraries.length - 1, 0)"
+          :libraries="selectedLibraries"
+          @openLibrary="openKnowledgeDetail"
+        />
+      </template>
 
     <section class="chat-main" :class="{ 'is-empty': showEmptyState }">
       <div v-if="!robotReady" class="chat-loading-state">
@@ -60,14 +61,6 @@
             </div>
           </div>
           <template v-else>
-            <ConversationBar
-              v-if="activeChatTitle && primaryLibrary"
-              :title="activeChatTitle"
-              :primaryLibrary="primaryLibrary"
-              :extraLibraryCount="Math.max(selectedLibraries.length - 1, 0)"
-              :libraries="selectedLibraries"
-              @openLibrary="openKnowledgeDetail"
-            />
             <div class="chat-messages">
               <div v-if="chatMessageLoading" class="history-loading"><a-spin size="small" /></div>
               <MessageList
@@ -107,6 +100,7 @@
         </template>
       </template>
     </section>
+    </ConversationLayout>
     <PromptDialog
       :key="identityVersion"
       :robot="customerServiceStore.robot"
@@ -132,18 +126,18 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
-import { EditOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import { EditOutlined } from '@ant-design/icons-vue'
 import { App } from 'ant-design-vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import { useCustomerServiceStore } from '@/stores/modules/customer-service'
 import { useCustomerServiceChatStore } from '@/stores/modules/customer-service-chat'
 import { useUserStore } from '@/stores/modules/user'
-import { useLocaleStore } from '@/stores/modules/locale'
 import { getLibraryList } from '@/api/library'
 import { getSpecifyAbilityConfig } from '@/api/explore/index.js'
 import { generateRandomId } from '@/utils/index'
 import { normalizeCustomerServiceQueryValue } from '../navigation'
 import ChatList from '@/views/clawbot/chat/components/chat-list.vue'
+import ConversationLayout from './components/conversation-layout.vue'
 import MessageList from '@/views/clawbot/chat/components/message-list.vue'
 import ConversationBar from '@/views/clawbot/chat/components/conversation-bar.vue'
 import ScrollBottomBtn from '@/views/clawbot/chat/components/scroll-bottom-btn.vue'
@@ -160,7 +154,6 @@ const router = useRouter()
 const customerServiceStore = useCustomerServiceStore()
 const chatStore = useCustomerServiceChatStore()
 const userStore = useUserStore()
-const localeStore = useLocaleStore()
 const { robotStatus } = storeToRefs(customerServiceStore)
 const {
   robot, messageList, dialogue_id, lastPushedUserMessageUid, chat_variables,
@@ -175,7 +168,6 @@ const readyRobotKey = computed(() => robotStatus.value === 'ready' ? customerSer
 const hasReadyRobot = () => customerServiceStore.robotStatus === 'ready' &&
   !!normalizeCustomerServiceQueryValue(customerServiceStore.robot?.id) && !!customerServiceStore.robot?.robot_key
 const robotReady = computed(hasReadyRobot)
-const isNonChineseLocale = computed(() => !String(localeStore.currentLocale?.lang || 'zh-CN').startsWith('zh'))
 const currentRobotAvatar = computed(() => robot.value.robot_avatar_url || robot.value.robot_avatar || '')
 const question = ref('')
 const fileList = ref([])
@@ -183,6 +175,7 @@ const promptOpen = ref(false)
 const variableOpen = ref(false)
 const identityVersion = ref(0)
 const sessionVersion = ref(0)
+const chatListRef = ref(null)
 const messageListRef = ref(null)
 const reserveReplySpace = ref(false)
 const showScrollBottomButton = ref(false)
@@ -485,63 +478,6 @@ onBeforeUnmount(() => {
   color: var(--app-text-primary);
 }
 
-.chat-left {
-  width: 224px;
-  display: flex;
-  flex-direction: column;
-  background: var(--app-bg-container);
-  color: var(--app-text-primary);
-  flex-shrink: 0;
-  position: relative;
-
-  &.is-wide {
-    width: 300px;
-  }
-
-  &::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 1px;
-    height: 100%;
-    background: var(--app-border-secondary);
-  }
-}
-
-.chat-toolbar {
-  height: 64px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--app-border-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: nowrap;
-  gap: 8px;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  background: var(--app-bg-container);
-  min-width: 0;
-
-  .toolbar-title {
-    display: flex;
-    align-items: center;
-    flex: 1;
-    min-width: 0;
-    gap: 8px;
-    font-size: 16px;
-    line-height: 24px;
-    font-weight: 500;
-    color: var(--app-text-primary);
-
-    span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-  }
-}
-
 .chat-history-wrapper {
   flex: 1;
   min-height: 0;
@@ -558,14 +494,6 @@ onBeforeUnmount(() => {
   position: relative;
   overflow: hidden;
   background: var(--app-bg-container);
-
-  // 会话标题栏与左侧「对话 / 新对话」同高，底边才是一条线。
-  :deep(.chat-conversation-bar) {
-    height: 64px;
-    min-height: 64px;
-    padding: 0 24px;
-    box-sizing: border-box;
-  }
 
   &.is-empty {
     align-items: center;

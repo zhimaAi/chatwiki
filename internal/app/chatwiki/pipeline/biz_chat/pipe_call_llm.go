@@ -85,7 +85,7 @@ func appendReplyContentList(in *ChatInParam, out *ChatOutParam, replies []common
 // DoApplicationTypeClaw clawbot logic
 func DoApplicationTypeClaw(in *ChatInParam, out *ChatOutParam) pipeline.PipeResult {
 	if cast.ToInt(in.params.Robot[`application_type`]) == define.ApplicationTypeClaw {
-		out.Error = doApplicationTypeClaw(in, out)
+		out.Error = doApplicationTypeClaw(in, out, true)
 		if out.Error != nil && finishClawbotManualTransfer(in, out) {
 			return pipeline.PipeStop
 		}
@@ -112,7 +112,7 @@ func DoApplicationTypeFlow(in *ChatInParam, out *ChatOutParam) pipeline.PipeResu
 			in.exitChat = true // exit flag
 			out.debugLog = append(out.debugLog, map[string]string{`type`: `cur_question`, `content`: in.params.Question})
 			in.Stream(sse.Event{Event: `debug`, Data: out.debugLog}) // render prompt log
-			SendDefaultUnknownQuestionPrompt(in, out, out.Error.Error())
+			SendDefaultUnknownQuestionPrompt(in, out, out.Error, common.ChatReplyErrFlowRun)
 		} else {
 			// show citation logic
 			callLlm := pipeline.NewPipeline(in, out)
@@ -242,7 +242,7 @@ func DoRelationWorkFlow(in *ChatInParam, out *ChatOutParam) pipeline.PipeResult 
 				in.Stream(sse.Event{Event: `request_time`, Data: out.requestTime})
 				in.Stream(sse.Event{Event: `sending`, Data: out.content})
 			} else {
-				SendDefaultUnknownQuestionPrompt(in, out, out.Error.Error())
+				SendDefaultUnknownQuestionPrompt(in, out, out.Error, common.ChatReplyErrFlowRun)
 			}
 			in.saveRobotChatCache = false // related workflow not saved to chat cache
 		}

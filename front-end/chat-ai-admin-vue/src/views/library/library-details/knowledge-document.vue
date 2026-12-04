@@ -2,7 +2,7 @@
   <div class="details-library-page" :class="{ 'workspace-document': compact }">
     <template v-if="compact">
     <WorkspaceDocumentView v-if="compact" :groups="groupCards" :group-id="groupId" :group-width="groupBoxWidth" :collapsed="isHiddenGroup" :files="fileList" :counts="count_data" :pagination="queryParams" :extra-columns="columns.filter(column => column.key?.startsWith('meta_'))" :view-mode="viewMode" :library-id="libraryId" :loading="isLoading" :readonly="type == 3" :update-frequency="formatUpdateFrequency" :status-options="statusList.map(item => ({ value: item.id, label: item.name }))" v-model:file-name="queryParams.file_name" v-model:status="queryParams.status"
-      @toggle-groups="handleChangeHideStatus" @resize-groups="handleResizeMouseDown" @reorder-groups="workspaceReorderGroups" @select-group="handleChangeGroup" @group-action="workspaceGroupAction" @search="onSearch" @view-change="workspaceViewChange" @metadata="showMetaModal(1)" @add="handleMenuClick" @action="workspaceDocumentAction" @sort="sorter => onTableChange({}, {}, sorter)" @page-change="onWorkspacePageChange" />
+      @toggle-groups="handleChangeHideStatus" @resize-groups="handleResizeMouseDown" @move-group="handleGroupMove" @select-group="handleChangeGroup" @group-action="handleGroupAction" @search="onSearch" @view-change="workspaceViewChange" @metadata="showMetaModal(1)" @add="handleMenuClick" @action="workspaceDocumentAction" @sort="sorter => onTableChange({}, {}, sorter)" @page-change="onWorkspacePageChange" />
     <BaseDataDrawer v-if="compact" v-model:open="baseDataOpen" :record="baseDataModelRecord" @close="baseDataOpen = false" @editOnline="handleEditOnlineDoc" />
     <ModelSelect modelType="TEXT EMBEDDING" style="display: none" @loaded="onVectorTextModelLoaded" />
     </template>
@@ -30,7 +30,7 @@
           <div class="flex-between-box">
             <div>{{ t('label_knowledge_group') }}</div>
             <a-tooltip :title="t('tooltip_create_group')">
-              <div class="hover-btn-wrap" @click="openGroupModal({})"><PlusOutlined /></div>
+              <button type="button" class="hover-btn-wrap" :aria-label="t('tooltip_create_group')" @click="openGroupModal({})"><PlusOutlined /></button>
             </a-tooltip>
           </div>
         </div>
@@ -49,47 +49,8 @@
       </div>
       <div class="classify-box" :style="{ marginTop: compact ? '12px' : '16px' }">
         <cu-scroll :style="{ paddingRight: compact ? '12px' : '24px' }">
-          <Draggable
-            v-model="groupLists"
-            item-key="id"
-            :disabled="isDragging"
-            @end="handleDragEnd"
-            :move="checkMove"
-            handle=".drag-btn"
-          >
-            <template #item="{ element: item }">
-              <div
-                class="classify-item"
-                @click="handleChangeGroup(item)"
-                :class="{ active: item.id == groupId }"
-              >
-                <!-- 原有内容保持不变 -->
-                <span v-if="item.id > 0" class="drag-btn"><svg-icon name="drag" /></span>
-                <span v-else style="width: 20px"></span>
-                <div class="classify-title">{{ item.group_name }}</div>
-                <div class="right-content">
-                  <div class="num" :class="{ 'num-block': item.id <= 0 }">{{ item.total }}</div>
-                  <div class="btn-box" v-if="item.id > 0">
-                    <a-dropdown placement="bottomRight">
-                      <div class="hover-btn-wrap">
-                        <EllipsisOutlined />
-                      </div>
-                      <template #overlay>
-                        <a-menu>
-                          <a-menu-item>
-                            <div @click.stop="openGroupModal(item)">{{ t('btn_rename') }}</div>
-                          </a-menu-item>
-                          <a-menu-item>
-                            <div @click.stop="handleDelGroup(item)">{{ t('btn_delete') }}</div>
-                          </a-menu-item>
-                        </a-menu>
-                      </template>
-                    </a-dropdown>
-                  </div>
-                </div>
-              </div>
-            </template>
-          </Draggable>
+          <LibraryGroupTree :groups="groupLists" :group-id="groupId" :library-id="libraryId" :group-type="1" :search="groupSearchKey"
+            @select="handleChangeGroup" @action="handleGroupAction" @move="handleGroupMove" />
         </cu-scroll>
       </div>
 
@@ -107,9 +68,9 @@
                     <div class="flex-between-box">
                       <div>{{ t('label_qa_group') }}</div>
                       <a-tooltip :title="t('tooltip_create_group')">
-                        <div class="hover-btn-wrap" @click="openGroupModal({})">
+                        <button type="button" class="hover-btn-wrap" :aria-label="t('tooltip_create_group')" @click="openGroupModal({})">
                           <PlusOutlined />
-                        </div>
+                        </button>
                       </a-tooltip>
                     </div>
                   </div>
@@ -127,37 +88,8 @@
                   </div>
                 </div>
                 <div class="classify-box classify-scroll-box">
-                  <div
-                    class="classify-item"
-                    @click="handleChangeGroup(item)"
-                    :class="{ active: item.id == groupId }"
-                    v-for="item in filterGroupLists"
-                    :key="item.id"
-                  >
-                    <div class="classify-title">{{ item.group_name }}</div>
-                    <div class="right-content">
-                      <div class="num" :class="{ 'num-block': item.id <= 0 }">
-                        {{ item.total }}
-                      </div>
-                      <div class="btn-box" v-if="item.id > 0">
-                        <a-dropdown placement="bottomRight">
-                          <div class="hover-btn-wrap">
-                            <EllipsisOutlined />
-                          </div>
-                          <template #overlay>
-                            <a-menu>
-                              <a-menu-item>
-                                <div @click.stop="openGroupModal(item)">{{ t('btn_rename') }}</div>
-                              </a-menu-item>
-                              <a-menu-item>
-                                <div @click.stop="handleDelGroup(item)">{{ t('btn_delete') }}</div>
-                              </a-menu-item>
-                            </a-menu>
-                          </template>
-                        </a-dropdown>
-                      </div>
-                    </div>
-                  </div>
+                  <LibraryGroupTree :groups="groupLists" :group-id="groupId" :library-id="libraryId" :group-type="1" :search="groupSearchKey"
+                    @select="handleChangeGroup" @action="handleGroupAction" @move="handleGroupMove" />
                 </div>
               </div>
             </template>
@@ -172,12 +104,12 @@
                   <a class="breadcrumb-a" @click="goToRootFolder">{{ t('label_knowledge_base_doc') }}</a>
                 </a-breadcrumb-item>
                 <a-breadcrumb-item v-if="groupId === -1">{{ t('label_all_groups') }}</a-breadcrumb-item>
-                <a-breadcrumb-item v-else>{{ currentGroupItem.group_name }}</a-breadcrumb-item>
+                <a-breadcrumb-item v-else>{{ currentGroupItem.group_path || currentGroupItem.group_name }}</a-breadcrumb-item>
               </a-breadcrumb>
             </template>
-            <template v-else>
-              <span class="title-text">{{ t('label_knowledge_base_doc') }}</span>
-            </template>
+            <h2 v-else class="title-text">
+              {{ currentGroupItem.group_path || currentGroupItem.group_name || t('label_knowledge_base_doc') }}
+            </h2>
           </div>
         </div>
         <div class="list-tools">
@@ -459,10 +391,12 @@
                 </div>
                 <template #overlay>
                   <a-menu>
-                    <a-menu-item @click="openGroupModal({ id: item.id, group_name: item.group_name })">
+                    <a-menu-item @click="openGroupModal(item)">
                       <a-flex :gap="8" align="center"><svg-icon name="edit"></svg-icon><div>{{ t('btn_rename') }}</div></a-flex>
                     </a-menu-item>
-                    <a-menu-item @click="handleDelGroup({ id: item.id, group_name: item.group_name })">
+                    <a-menu-item @click="handleGroupAction({ key: 'edit', record: item })">{{ groupT('title_edit_group') }}</a-menu-item>
+                    <a-menu-item v-if="!Number(item.parent_id)" @click="handleGroupAction({ key: 'add-child', record: item })">{{ groupT('title_create_subgroup') }}</a-menu-item>
+                    <a-menu-item @click="handleGroupAction({ key: 'delete', record: item })">
                       <a-flex :gap="8" align="center"><svg-icon name="delete"></svg-icon><div>{{ t('btn_delete') }}</div></a-flex>
                     </a-menu-item>
                   </a-menu>
@@ -881,7 +815,8 @@
     <RenameModal @ok="onSearch" ref="renameModalRef" />
     <GuideLearningTips ref="guideLearningTipsRef" />
     <EditOnlineDoc @ok="getData" ref="editOnlineDocRef" />
-    <AddGroup group_type="1" ref="addGroupRef" @ok="initData" />
+    <div class="group-status" role="status">{{ groupStatus }}</div>
+    <AddGroup group_type="1" ref="addGroupRef" :groups="groupLists" @ok="initData" />
     <EditGroup :libraryId="libraryId" :sense="1" ref="editGroupRef" @ok="initData" />
     <AddFeishuDocument ref="feishuRef" :libraryId="libraryId" @ok="initData"/>
     <MetadataManageModal ref="metaRef" :library-id="libraryId" @change="initData"/>
@@ -919,8 +854,6 @@ import {
   manualCrawl,
   cancelOcrPdf,
   getLibraryGroup,
-  deleteLibraryGroup,
-  sortLibararyListGroup,
   restudyLibraryFile
 } from '@/api/library'
 import { formatFileSize, setDescRef, getTooltipTitle } from '@/utils/index'
@@ -941,17 +874,19 @@ import { useLibraryStore } from '@/stores/modules/library'
 import { convertTime } from '@/utils/index'
 import { useCompanyStore } from '@/stores/modules/company'
 import AddGroup from './qa-knowledge-document/components/add-group.vue'
+import LibraryGroupTree from './components/library-group-tree.vue'
+import { useLibraryGroupActions } from './components/use-library-group-actions'
 import GroupPanelToggle from './components/group-panel-toggle.vue'
 import WorkspaceDocumentView from './components/workspace-document-view.vue'
 import CuScroll from '@/components/cu-scroll/cu-scroll.vue'
 import { useTableScroll } from './components/use-table-scroll'
 import EditGroup from './qa-knowledge-document/components/edit-group.vue'
-import Draggable from 'vuedraggable'
 import AddFeishuDocument from "./components/add-feishu-document.vue";
 import MetadataManageModal from "@/views/library/library-details/components/metadata-manage-modal.vue";
 import {KNOWLEDGE_SOURCE_TYPE_MAP} from "@/constants/index.js";
 
 const { t } = useI18n('views.library.library-details.knowledge-document')
+const { t: groupT } = useI18n('views.library.library-details.qa-knowledge-document.components.add-group')
 const SOURCE_TYPE_MAP = KNOWLEDGE_SOURCE_TYPE_MAP()
 
 const libraryStore = useLibraryStore()
@@ -989,10 +924,6 @@ const groupId = ref(-1)
 
 const currentGroupItem = computed(() => {
   return groupLists.value.find((item) => item.id == groupId.value) || {}
-})
-
-const filterGroupLists = computed(() => {
-  return groupLists.value.filter((item) => item.group_name.includes(groupSearchKey.value))
 })
 
 const userStore = useUserStore()
@@ -1264,9 +1195,7 @@ const groupCards = computed(() => {
     const items = g.id === -1 ? data : data.filter(d => Number(d.group_id || 0) === Number(g.id))
     const latest = pickLatest(items)
     return {
-      id: g.id,
-      group_name: g.group_name,
-      total: g.total,
+      ...g,
       last_update: latest ? latest[timeField] || '' : '',
       last_update_ts: latest && latest[timeField] ? dayjs(latest[timeField]).valueOf() : 0,
       cover_status: latest ? getStatusClass(latest) : 'success',
@@ -1333,13 +1262,13 @@ const rootUnGroupFiles = computed(() => {
 })
 
 const folderItems = computed(() => {
-  if (!inFolderDetail.value) {
-    return [
-      ...visibleGroupCards.value.map(g => ({ __type: 'group', ...g })),
-      ...rootUnGroupFiles.value
-    ]
-  }
-  return folderFiles.value
+  const parent = inFolderDetail.value ? Number(groupId.value) : 0
+  return [
+    ...visibleGroupCards.value.filter(group =>
+      parent > 0 ? Number(group.parent_id) === parent : !Number(group.parent_id)
+    ).map(group => ({ __type: 'group', ...group })),
+    ...(inFolderDetail.value ? folderFiles.value : rootUnGroupFiles.value)
+  ]
 })
 
 function onCardClick(item) {
@@ -1729,7 +1658,7 @@ const getData = (append = false) => {
   }
   params.group_id = groupId.value
   isLoading.value = true
-  getLibraryFileList(params)
+  return getLibraryFileList(params)
     .then((res) => {
       if (!alive || sequence !== listRequestSequence) return
       let info = res.data.info
@@ -2056,7 +1985,7 @@ const handleChangeHideStatus = () => {
 }
 
 const getGroupLists = () => {
-  getLibraryGroup({
+  return getLibraryGroup({
     library_id: libraryId.value,
     group_type: 1,
     order_field: folderSort.order_field,
@@ -2072,20 +2001,12 @@ const getGroupLists = () => {
         id: -1,
         total: allTotal
       },
-      ...res.data
+      ...lists
     ]
   })
 }
 
 getGroupLists()
-
-const addGroupRef = ref(null)
-const openGroupModal = (data) => {
-  addGroupRef.value.show({
-    ...data,
-    library_id: libraryId.value
-  })
-}
 
 const editGroupRef = ref(null)
 const openEditGroupModal = (data) => {
@@ -2095,10 +2016,20 @@ const openEditGroupModal = (data) => {
   })
 }
 
-const initData = () => {
-  getGroupLists()
-  getData()
-}
+const initData = () => Promise.all([getGroupLists(), getData()])
+const { addGroupRef, groupStatus, openGroupModal, handleGroupAction, handleGroupMove } = useLibraryGroupActions({
+  groupType: 1,
+  libraryId,
+  groups: groupLists,
+  selectedId: groupId,
+  refresh: initData,
+  reset: () => {
+    inFolderDetail.value = false
+    groupId.value = -1
+    queryParams.page = 1
+  },
+  deleteTitle: item => t('confirm_delete_group_title', { groupName: item.group_name })
+})
 
 const inFolderDetail = ref(false)
 const handleChangeGroup = (item) => {
@@ -2134,30 +2065,6 @@ function tryLoadMore() {
   if (!hasMore || isLoading.value) return
   queryParams.page++
   getData(true)
-}
-
-const handleDelGroup = (item) => {
-  Modal.confirm({
-    title: t('confirm_delete_group_title', { groupName: item.group_name }),
-    icon: createVNode(ExclamationCircleOutlined),
-    content: '',
-    okText: t('btn_confirm'),
-    okType: 'danger',
-    cancelText: t('btn_cancel'),
-    onOk() {
-      deleteLibraryGroup({
-        id: item.id,
-        sense: 1
-      }).then(() => {
-        message.success(t('msg_delete_success'))
-        getGroupLists()
-        if (groupId.value == item.id) {
-          groupId.value = -1
-          onSearch()
-        }
-      })
-    }
-  })
 }
 
 const GROUP_BOX_WIDTH_KEY = props.compact ? 'customer_service_document_group_box_width' : 'qa_document_group_box_width'
@@ -2235,35 +2142,6 @@ const handleResizeMouseUp = () => {
   document.removeEventListener('mouseup', handleResizeMouseUp)
 }
 
-const checkMove = (e) => {
-  // 只允许id>0的项目拖拽
-  return e.draggedContext.element.id > 0 && e.relatedContext.element.id > 0
-}
-
-const handleDragEnd = async () => {
-  try {
-    // 过滤掉"全部分组"(-1)
-    const sortList = groupLists.value
-      .filter((item) => item.id > 0)
-      .map((item, index) => ({
-        id: item.id,
-        sort: groupLists.value.length - index
-      }))
-
-    // 调用API保存排序
-    await sortLibararyListGroup({
-      library_id: libraryId.value,
-      sense: 1,
-      sort_group: JSON.stringify(sortList)
-    })
-    message.success(t('msg_sort_saved'))
-  } catch (error) {
-    console.error('排序保存失败:', error)
-    // 恢复原顺序
-    getGroupLists()
-  }
-}
-
 const metaRef = ref(null)
 
 const showMetaModal = (type) => {
@@ -2297,14 +2175,6 @@ function workspaceViewChange(mode) {
   state.selectedRowKeys = []
   localStorage.setItem(getViewModeStorageKey(), mode)
 }
-function workspaceReorderGroups(groups) {
-  groupLists.value = groups.map(group => groupLists.value.find(item => String(item.id) === String(group.id)) || group)
-  handleDragEnd()
-}
-function workspaceGroupAction({ key, record }) {
-  if (key === 'delete') return handleDelGroup(record)
-  openGroupModal(key === 'add' ? {} : record)
-}
 function workspaceDocumentAction({ key, record }) {
   if (key === 'base') return showBaseData(record)
   if (key === 'preview') return handlePreview(record, { open_new: true })
@@ -2329,6 +2199,7 @@ onUnmounted(() => {
 </script>
 
 <style lang="less" scoped>
+.group-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .details-library-page {
   height: 100%;
   display: flex;
@@ -2345,6 +2216,7 @@ onUnmounted(() => {
     font-weight: 400;
     line-height: 22px;
     .title-text {
+      margin: 0;
       color: #262626;
       font-size: 16px;
       font-style: normal;
@@ -2417,65 +2289,6 @@ onUnmounted(() => {
   flex: 1;
   overflow: hidden;
   font-size: 14px;
-  .classify-item.sortable-chosen {
-    background: #f0f7ff;
-  }
-  .classify-item.sortable-ghost {
-    opacity: 0.5;
-    background: #e6f7ff;
-  }
-  .drag-btn {
-    margin-right: 8px;
-    cursor: grab;
-    opacity: 0;
-    transition: opacity 0.2s;
-  }
-  .classify-item {
-    height: 32px;
-    padding: 0 8px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 4px;
-    cursor: pointer;
-    border-radius: 6px;
-    color: #595959;
-    transition: all 0.3s cubic-bezier(0.645, 0.045, 0.355, 1);
-    user-select: none;
-
-    .classify-title {
-      flex: 1;
-      text-overflow: ellipsis;
-      overflow: hidden;
-      white-space: nowrap;
-    }
-    .num {
-      display: block;
-    }
-
-    .btn-box {
-      display: none;
-    }
-    &:hover {
-      background: #f2f4f7;
-      .num {
-        display: none;
-      }
-      .num.num-block {
-        display: block;
-      }
-      .btn-box {
-        display: block;
-      }
-      .drag-btn {
-        opacity: 1;
-      }
-    }
-    &.active {
-      color: #2475fc;
-      background: #e6efff;
-    }
-  }
 }
 .empty-folder {
   display: flex;
@@ -2501,6 +2314,7 @@ onUnmounted(() => {
   height: 1px;
 }
 
+button.hover-btn-wrap { border: 0; background: transparent; color: inherit; }
 .hover-btn-wrap {
   width: fit-content;
   height: 24px;

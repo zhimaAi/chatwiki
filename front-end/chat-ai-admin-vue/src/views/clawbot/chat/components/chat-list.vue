@@ -144,6 +144,8 @@ const props = defineProps({
 
 const scroller = ref(null)
 
+defineExpose({ refresh: () => scroller.value?.refresh() })
+
 const parseChatDate = (item) => {
   const rawValue = item.update_time || item.updated_at || item.create_time || item.created_at || item.time
 

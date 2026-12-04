@@ -4,7 +4,7 @@ import { cloneConfig, serializeRobotConfig } from '../config-session'
 export const recallFields = [
   'search_type', 'top_k', 'similarity', 'rerank_status', 'rerank_use_model', 'rerank_model_config_id',
   'meta_search_switch', 'meta_search_type', 'meta_search_condition_list', 'rrf_weight',
-  'recall_neighbor_switch', 'recall_neighbor_top_k', 'recall_neighbor_before_num', 'recall_neighbor_after_num', 'library_search_type'
+  'recall_neighbor_switch', 'recall_group_info_switch', 'recall_neighbor_top_k', 'recall_neighbor_before_num', 'recall_neighbor_after_num', 'library_search_type'
 ]
 
 export function getRecallConfig(robot) {

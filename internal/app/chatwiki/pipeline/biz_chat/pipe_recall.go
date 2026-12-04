@@ -253,6 +253,10 @@ func StartQuoteFile(in *ChatInParam, out *ChatOutParam) pipeline.PipeResult {
 
 // RecallByChatCache recalls from knowledge base via chat cache
 func RecallByChatCache(in *ChatInParam, out *ChatOutParam) pipeline.PipeResult {
+	// The cache key is shared by all visitors to the robot.
+	if common.HasDynamicPromptVariable(in.params.Robot) {
+		return pipeline.PipeContinue
+	}
 	in.hitCache, in.answerMessageId = common.HitRobotMessageCache(in.params.Robot[`robot_key`], in.params.Question, in.params.Robot[`cache_config`])
 	if in.hitCache {
 		out.list, in.hitCache, out.Error = common.BuildLibraryMessagesFromCache(in.params.Robot[`robot_key`], in.answerMessageId)

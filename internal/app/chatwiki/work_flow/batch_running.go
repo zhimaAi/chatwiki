@@ -6,6 +6,7 @@ import (
 	"chatwiki/internal/app/chatwiki/common"
 	"chatwiki/internal/app/chatwiki/define"
 	"chatwiki/internal/app/chatwiki/i18n"
+	"context"
 	"errors"
 	"fmt"
 	"runtime/debug"
@@ -71,10 +72,7 @@ func BatchNodeRunning(nodeInfo msql.Params, flow *WorkFlow) (common.SimpleFields
 		return make(common.SimpleFields), ``, err
 	}
 	nextNodeKey, err := workFlowBatch.ForRunning()
-	if err != nil {
-		return common.SimpleFields{}, ``, err
-	}
-	return workFlowBatch.Outputs, nextNodeKey, nil
+	return workFlowBatch.Outputs, nextNodeKey, err
 }
 
 func NewWorkFlowBatch(nodeKey string, node msql.Params, flow *WorkFlow) (*WorkFlowBatch, error) {
@@ -129,6 +127,7 @@ func (flowBatch *WorkFlowBatch) ForRunning() (nextNodeKey string, err error) {
 	}
 	flowBatch.MainFlow.Logs(`Start batch processing data %d times..`, len(batchDatas))
 	var wg sync.WaitGroup
+	var timeoutErr error
 	cTask := make(chan any, flowBatch.BatchNodeParams.ChanNumber.Int())
 	for _, inField := range batchDatas {
 		if _, transferred := flowBatch.MainFlow.params.ManualTransfer.Result(); transferred {
@@ -143,7 +142,7 @@ func (flowBatch *WorkFlowBatch) ForRunning() (nextNodeKey string, err error) {
 		go func(data *common.SimpleField) {
 			defer wg.Done()
 			defer func() { <-cTask }()
-			if flowBatch.MainFlow.isTimeout {
+			if flowBatch.MainFlow.timedOut() {
 				return
 			}
 			if _, transferred := flowBatch.MainFlow.params.ManualTransfer.Result(); transferred {
@@ -153,6 +152,13 @@ func (flowBatch *WorkFlowBatch) ForRunning() (nextNodeKey string, err error) {
 			flowL, err := flowBatch.batchNodeRunning(data)
 			if err != nil {
 				flowBatch.logs(`Batch node running error: %s`, err)
+				if flowBatch.MainFlow.timedOut() && errors.Is(err, context.Canceled) {
+					flowBatch.mu.Lock()
+					if timeoutErr == nil {
+						timeoutErr = err
+					}
+					flowBatch.mu.Unlock()
+				}
 			} else {
 				flowBatch.mu.Lock()
 				flowBatch.FlowLs = append(flowBatch.FlowLs, flowL)
@@ -171,6 +177,9 @@ batchWait:
 	if output := manualTransferOutput(flowBatch.MainFlow.params.ManualTransfer); output != nil {
 		flowBatch.Outputs = mergeManualTransferOutput(flowBatch.Outputs, flowBatch.MainFlow.params.ManualTransfer)
 		return ``, nil
+	}
+	if timeoutErr != nil {
+		return ``, timeoutErr
 	}
 	nextNodeKey = flowBatch.BatchNode[`next_node_key`]
 	return
@@ -366,7 +375,7 @@ func (flowBatch *WorkFlowBatch) batchNodeRunning(dataField *common.SimpleField) 
 		if len(flowL.output) > 0 {
 			flowBatch.logs(`Output variables:%s`, tool.JsonEncodeNoError(flowL.output))
 		}
-		if flowBatch.MainFlow.isTimeout || err != nil || len(nextNodeKey) == 0 {
+		if flowBatch.MainFlow.timedOut() || err != nil || len(nextNodeKey) == 0 {
 			break // End
 		}
 		// External interrupt listener processing

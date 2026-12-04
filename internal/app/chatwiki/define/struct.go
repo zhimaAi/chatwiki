@@ -98,6 +98,8 @@ type DocSplitItem struct {
 	MiniCard            any      `json:"mini_card"`
 	// parent-child chunk
 	FatherChunkParagraphNumber int `json:"father_chunk_paragraph_number"`
+
+	QAGroupPath QAImportGroupPath `json:"-"`
 }
 
 type DocSplitItems []DocSplitItem
@@ -160,6 +162,41 @@ type SplitParams struct {
 	FatherChunkChunkSize     int    `json:"father_chunk_chunk_size"`
 	SonChunkSeparatorsNo     string `json:"son_chunk_separators_no"`
 	SonChunkChunkSize        int    `json:"son_chunk_chunk_size"`
+
+	QAImportGroup QAImportGroup `json:"-"`
+}
+
+type QAImportGroup struct {
+	Column          string `json:"qa_group_column,omitempty"`
+	Marker          string `json:"qa_group_marker,omitempty"`
+	PrimaryColumn   string `json:"qa_group_primary_column,omitempty"`
+	SecondaryColumn string `json:"qa_group_secondary_column,omitempty"`
+	PrimaryMarker   string `json:"qa_group_primary_marker,omitempty"`
+	SecondaryMarker string `json:"qa_group_secondary_marker,omitempty"`
+}
+
+func (group QAImportGroup) Hierarchical() bool {
+	return group.PrimaryColumn != "" || group.SecondaryColumn != "" ||
+		group.PrimaryMarker != "" || group.SecondaryMarker != ""
+}
+
+func (group QAImportGroup) Columns() [2]string {
+	if group.Hierarchical() {
+		return [2]string{group.PrimaryColumn, group.SecondaryColumn}
+	}
+	return [2]string{group.Column}
+}
+
+func (group QAImportGroup) Markers() [2]string {
+	if group.Hierarchical() {
+		return [2]string{group.PrimaryMarker, group.SecondaryMarker}
+	}
+	return [2]string{group.Marker}
+}
+
+type QAImportGroupPath struct {
+	Primary   string
+	Secondary string
 }
 
 type SplitPreviewParams struct {

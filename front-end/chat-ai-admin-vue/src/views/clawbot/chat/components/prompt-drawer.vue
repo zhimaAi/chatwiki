@@ -215,7 +215,8 @@ let variableRequestVersion = 0
 
 const systemVariables = [
   { id: 'system_current_time', label: '当前时间-系统变量', value: '【system_var:current_time】', typ: '系统变量' },
-  { id: 'system_current_date', label: '当前日期-系统变量', value: '【system_var:current_date】', typ: '系统变量' }
+  { id: 'system_current_date', label: '当前日期-系统变量', value: '【system_var:current_date】', typ: '系统变量' },
+  { id: 'system_openid', label: 'openid - 系统变量', value: '【system_var:openid】', typ: '系统变量' }
 ]
 
 const variableOptions = computed(() => [

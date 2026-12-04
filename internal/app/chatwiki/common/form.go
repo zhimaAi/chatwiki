@@ -7,14 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
+	"math"
 	"strings"
 	"time"
 
 	"github.com/spf13/cast"
 	"github.com/zhimaAi/go_tools/logs"
 	"github.com/zhimaAi/go_tools/msql"
-	"github.com/zhimaAi/go_tools/tool"
 	"github.com/zhimaAi/llm_adaptor/v2/chat"
 )
 
@@ -42,7 +41,7 @@ func GetFormInfo(formId, adminUserId int) (msql.Params, error) {
 	}
 }
 
-func GetFormEntryList(adminUserId, formId, filterId, page, size int, startTimeStamp, endTimeStamp int64) ([]msql.Params, int, error) {
+func GetFormEntryList(adminUserId, formId, filterId, page, size int, startTimeStamp, endTimeStamp int64) ([]map[string]any, int, error) {
 	formFields, err := msql.Model(`form_field`, define.Postgres).
 		Where(`admin_user_id`, cast.ToString(adminUserId)).
 		Where(`form_id`, cast.ToString(formId)).
@@ -51,13 +50,8 @@ func GetFormEntryList(adminUserId, formId, filterId, page, size int, startTimeSt
 		return nil, 0, err
 	}
 
-	m := msql.Model(`form_entry`, define.Postgres).
-		Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Where(`form_id`, cast.ToString(formId)).
-		Where(`delete_time`, `0`)
-	if startTimeStamp > 0 && endTimeStamp > 0 {
-		m.Where(`create_time`, `between`, fmt.Sprintf(`%d,%d`, startTimeStamp, endTimeStamp))
-	}
+	var relationship int
+	var conditions []define.FormFilterCondition
 	if filterId > 0 {
 		filter, err := msql.Model(`form_filter`, define.Postgres).
 			Where(`form_id`, cast.ToString(formId)).
@@ -78,128 +72,68 @@ func GetFormEntryList(adminUserId, formId, filterId, page, size int, startTimeSt
 		if len(filterConditions) == 0 {
 			return nil, 0, errors.New(`filter condition not found`)
 		}
-		var formatedFilterConditions []define.FormFilterCondition
 		for _, filterCondition := range filterConditions {
-			formatedFilterConditions = append(formatedFilterConditions, define.FormFilterCondition{
+			conditions = append(conditions, define.FormFilterCondition{
 				FormFieldId: cast.ToInt(filterCondition[`form_field_id`]),
 				Rule:        cast.ToString(filterCondition[`rule`]),
 				RuleValue1:  cast.ToString(filterCondition[`rule_value1`]),
 				RuleValue2:  cast.ToString(filterCondition[`rule_value2`]),
 			})
 		}
-		m.Where(BuildFilterConditionSql(cast.ToInt(filter[`type`]), formatedFilterConditions))
+		relationship = cast.ToInt(filter[`type`])
 	}
 
-	entries, total, err := m.Order(`id desc`).Field(`id`).Paginate(page, size)
+	m, err := FormEntryQuery(adminUserId, formId, relationship, conditions)
 	if err != nil {
 		return nil, 0, err
 	}
-	entryIdList := []string{`-1`}
-	for _, entry := range entries {
-		entryIdList = append(entryIdList, entry[`id`])
+	if startTimeStamp > 0 && endTimeStamp > 0 {
+		m.WhereBetween(`create_time`, startTimeStamp, endTimeStamp)
 	}
-	fieldValues, err := msql.Model(`form_field_value`, define.Postgres).
-		Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Where(`form_entry_id`, `in`, strings.Join(entryIdList, `,`)).
-		Select()
+	fieldIds := make([]string, 0, len(formFields))
+	for _, field := range formFields {
+		fieldIds = append(fieldIds, field[`id`])
+	}
+	ProjectFormEntryData(m, adminUserId, formId, fieldIds)
+	entries, total, err := m.Order(`id desc`).Paginate(page, size)
 	if err != nil {
+		logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())
 		return nil, 0, err
 	}
+	list := make([]map[string]any, 0, len(entries))
 	for _, entry := range entries {
+		data, err := DecodeFormEntryData(entry[`entry_data`])
+		if err != nil {
+			return nil, 0, err
+		}
+		row := make(map[string]any, len(formFields)+1)
+		row[`id`] = entry[`id`]
 		for _, field := range formFields {
-			entry[field[`name`]] = ``
-			for _, fieldValue := range fieldValues {
-				if entry[`id`] == fieldValue[`form_entry_id`] && field[`id`] == fieldValue[`form_field_id`] {
-					if fieldValue[`type`] == `string` {
-						entry[field[`name`]] = fieldValue[`string_content`]
-					} else if fieldValue[`type`] == `integer` {
-						entry[field[`name`]] = fieldValue[`integer_content`]
-					} else if fieldValue[`type`] == `number` {
-						entry[field[`name`]] = strconv.FormatFloat(cast.ToFloat64(fieldValue[`number_content`]), 'f', -1, 64)
-					} else if fieldValue[`type`] == `boolean` {
-						entry[field[`name`]] = fieldValue[`boolean_content`]
-					}
-				}
+			value, exists := data[field[`id`]]
+			switch {
+			case !exists:
+				row[field[`name`]] = ``
+			case value == nil:
+				row[field[`name`]] = nil
+			default:
+				row[field[`name`]] = fmt.Sprint(value)
 			}
 		}
+		list = append(list, row)
 	}
-
-	return entries, total, nil
+	return list, total, nil
 }
 
-func GetFormEntryCountByFilter(adminUserId, formId, _type int, filterConditions []define.FormFilterCondition) (int, error) {
-	m := msql.Model(`form_entry`, define.Postgres).
-		Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Where(`form_id`, cast.ToString(formId)).
-		Where(`delete_time`, `0`).
-		Where(BuildFilterConditionSql(_type, filterConditions))
-	return m.Order(`id desc`).Count(`id`)
-}
-
-func BuildFilterConditionSql(_type int, filterConditions []define.FormFilterCondition) string {
-	if len(filterConditions) == 0 {
-		return `` // Prevent concatenating incorrect SQL
+func GetFormEntryCountByFilter(adminUserId, formId, relationship int, filterConditions []define.FormFilterCondition) (int, error) {
+	m, err := FormEntryQuery(adminUserId, formId, relationship, filterConditions)
+	if err != nil {
+		return 0, err
 	}
-	var rawSql []string
-	for _, filterCondition := range filterConditions {
-		sql := `(`
-		sql = sql + `form_field_id=` + cast.ToString(filterCondition.FormFieldId) + ` and `
-		if filterCondition.Rule == `string_eq` {
-			sql = sql + `string_content = '` + filterCondition.RuleValue1 + `'`
-		} else if filterCondition.Rule == `string_neq` {
-			sql = sql + `string_content <> '` + filterCondition.RuleValue1 + `'`
-		} else if filterCondition.Rule == `string_contain` {
-			sql = sql + `string_content like '%` + filterCondition.RuleValue1 + `%'`
-		} else if filterCondition.Rule == `string_not_contain` {
-			sql = sql + `string_content not like '%` + filterCondition.RuleValue1 + `%'`
-		} else if filterCondition.Rule == `string_empty` {
-			sql = sql + `string_content = ''`
-		} else if filterCondition.Rule == `string_not_empty` {
-			sql = sql + `string_content <> ''`
-		} else if filterCondition.Rule == `integer_gt` {
-			sql = sql + `integer_content > ` + filterCondition.RuleValue1
-		} else if filterCondition.Rule == `integer_gte` {
-			sql = sql + `integer_content >= ` + filterCondition.RuleValue1
-		} else if filterCondition.Rule == `integer_lt` {
-			sql = sql + `integer_content < ` + filterCondition.RuleValue1
-		} else if filterCondition.Rule == `integer_lte` {
-			sql = sql + `integer_content <= ` + filterCondition.RuleValue1
-		} else if filterCondition.Rule == `integer_eq` {
-			sql = sql + `integer_content = ` + filterCondition.RuleValue1
-		} else if filterCondition.Rule == `integer_between` {
-			sql = sql + `integer_content between ` + filterCondition.RuleValue1 + ` and ` + filterCondition.RuleValue2
-		} else if filterCondition.Rule == `number_gt` {
-			sql = sql + `number_content > '` + filterCondition.RuleValue1 + `'`
-		} else if filterCondition.Rule == `number_gte` {
-			sql = sql + `number_content >= '` + filterCondition.RuleValue1 + `'`
-		} else if filterCondition.Rule == `number_lt` {
-			sql = sql + `number_content < '` + filterCondition.RuleValue1 + `'`
-		} else if filterCondition.Rule == `number_lte` {
-			sql = sql + `number_content <= '` + filterCondition.RuleValue1 + `'`
-		} else if filterCondition.Rule == `number_eq` {
-			sql = sql + `number_content = '` + filterCondition.RuleValue1 + `'`
-		} else if filterCondition.Rule == `number_between` {
-			sql = sql + `number_content between '` + filterCondition.RuleValue1 + `' and '` + filterCondition.RuleValue2 + `'`
-		} else if filterCondition.Rule == `boolean_true` {
-			sql = sql + `boolean_content = true`
-		} else if filterCondition.Rule == `boolean_false` {
-			sql = sql + `boolean_content = false`
-		}
-		if filterCondition.FormFieldId == 0 { // When FormFieldId==0, it represents form_entry_id, int type
-			sql = strings.ReplaceAll(sql, `form_field_id=0 and integer_content`, `form_entry_id`)
-		}
-		sql = sql + `)`
-		rawSql = append(rawSql, sql)
+	count, err := m.Count(`id`)
+	if err != nil {
+		logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())
 	}
-	if _type == 1 {
-		var existsSql []string
-		for _, sql := range rawSql {
-			existsSql = append(existsSql, `(exists (select 1 from form_field_value where form_entry_id = form_entry.id and `+sql+`))`)
-		}
-		return strings.Join(existsSql, ` and `)
-	} else {
-		return `exists (select 1 from form_field_value where form_entry_id = form_entry.id and (` + strings.Join(rawSql, ` or `) + `))`
-	}
+	return count, err
 }
 
 func UploadFormFile(adminUserId, formId int, uuid, ext string, fieldsMap map[string]msql.Params, uploadInfoMap []map[string]any) (err error) {
@@ -222,18 +156,26 @@ func UploadFormFile(adminUserId, formId int, uuid, ext string, fieldsMap map[str
 				isErr = true
 				break
 			}
-			if cast.ToBool(fieldData[`required`]) && checkIsNull(cast.ToString(fieldData[`type`]), item[field]) {
-				item[`err_msg`] = `fields required:` + field
-				errData = append(errData, item)
-				isErr = true
-				break
+			if cast.ToBool(fieldData[`required`]) {
+				empty, err := checkIsNull(fieldData[`type`], item[field])
+				if err != nil || empty {
+					item[`err_msg`] = `fields required:` + field
+					if err != nil {
+						item[`err_msg`] = fmt.Sprintf("invalid value for field %s: %v", field, err)
+					}
+					errData = append(errData, item)
+					isErr = true
+					break
+				}
 			}
 		}
 		if isErr {
 			continue
 		}
-		formEntryId := cast.ToInt(item[`id`])
-		err = SaveFormEntry(adminUserId, formId, formEntryId, item)
+		formEntryId, err := importedFormEntryID(ext, item[`id`])
+		if err == nil {
+			err = SaveFormEntry(adminUserId, formId, formEntryId, item)
+		}
 		if err != nil {
 			logs.Error(err.Error())
 			item[`err_msg`] = err.Error()
@@ -247,146 +189,39 @@ func UploadFormFile(adminUserId, formId int, uuid, ext string, fieldsMap map[str
 	_ = SetUploadFormFileProc(uuid, uploadFormErrData, time.Duration(3600))
 	return nil
 }
-func checkIsNull(fieldType string, data any) bool {
+func importedFormEntryID(ext string, value any) (int, error) {
+	if ext != `json` {
+		return cast.ToInt(value), nil
+	}
+	var id int64
+	var err error
+	if number, ok := value.(json.Number); ok {
+		id, err = formInteger(number)
+	} else {
+		id, err = cast.ToInt64E(value)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("invalid entry ID: %w", err)
+	}
+	// form_entry.id is a PostgreSQL serial (integer).
+	if id < math.MinInt32 || id > math.MaxInt32 {
+		return 0, errors.New("entry ID out of range")
+	}
+	return int(id), nil
+}
+
+func checkIsNull(fieldType string, data any) (bool, error) {
 	switch fieldType {
 	case `string`, `number`:
-		return cast.ToString(data) == ""
+		return cast.ToString(data) == "", nil
 	case `integer`:
-		return cast.ToInt(data) == 0
+		value, err := formInteger(data)
+		return value == 0, err
 	case `boolean`:
-		return !cast.ToBool(data)
+		return !cast.ToBool(data), nil
 	}
-	return true
+	return true, nil
 }
-func SaveFormEntry(adminUserId, formId, formEntryId int, entryValues map[string]any) error {
-	if formEntryId > 0 {
-		formEntry, err := msql.Model(`form_entry`, define.Postgres).
-			Where(`admin_user_id`, cast.ToString(adminUserId)).
-			Where(`id`, cast.ToString(formEntryId)).
-			Where(`delete_time`, `0`).
-			Find()
-		if err != nil {
-			return err
-		}
-		if len(formEntry) == 0 {
-			return errors.New(`form entry not found`)
-		}
-	}
-	formFields, err := msql.Model(`form_field`, define.Postgres).
-		Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Where(`form_id`, cast.ToString(formId)).
-		Select()
-	if err != nil {
-		return err
-	}
-	var fieldValues []msql.Datas
-	for _, formField := range formFields {
-		content, ok := entryValues[formField[`name`]]
-		if !ok && formEntryId > 0 {
-			continue // When updating, allow updating only partial fields
-		}
-		if cast.ToBool(formField[`required`]) && !ok {
-			return errors.New(`lack param field ` + formField[`name`])
-		}
-		if formField[`type`] == `string` {
-			fieldValues = append(fieldValues, msql.Datas{
-				`admin_user_id`:  adminUserId,
-				`form_field_id`:  formField[`id`],
-				`type`:           `string`,
-				`string_content`: cast.ToString(content),
-				`update_time`:    tool.Time2Int(),
-			})
-		} else if formField[`type`] == `integer` {
-			fieldValues = append(fieldValues, msql.Datas{
-				`admin_user_id`:   adminUserId,
-				`form_field_id`:   formField[`id`],
-				`type`:            `integer`,
-				`integer_content`: cast.ToInt(content),
-				`update_time`:     tool.Time2Int(),
-			})
-		} else if formField[`type`] == `number` {
-			fieldValues = append(fieldValues, msql.Datas{
-				`admin_user_id`:  adminUserId,
-				`form_field_id`:  formField[`id`],
-				`type`:           `number`,
-				`number_content`: cast.ToFloat64(content),
-				`update_time`:    tool.Time2Int(),
-			})
-		} else if formField[`type`] == `boolean` {
-			fieldValues = append(fieldValues, msql.Datas{
-				`admin_user_id`:   adminUserId,
-				`form_field_id`:   formField[`id`],
-				`type`:            `boolean`,
-				`boolean_content`: cast.ToBool(content),
-				`update_time`:     tool.Time2Int(),
-			})
-		}
-
-	}
-	m := msql.Model(`form_field_value`, define.Postgres)
-	err = m.Begin()
-	if err != nil {
-		return err
-	}
-	if formEntryId > 0 {
-		_, err = msql.Model(`form_entry`, define.Postgres).
-			Where(`id`, cast.ToString(formEntryId)).
-			Update(msql.Datas{`update_time`: tool.Time2Int()})
-		if err != nil {
-			_ = m.Rollback()
-			return err
-		}
-		for _, fieldValue := range fieldValues {
-			wheres := [][]string{
-				{`admin_user_id`, cast.ToString(adminUserId)},
-				{`form_entry_id`, cast.ToString(formEntryId)},
-				{`form_field_id`, cast.ToString(fieldValue[`form_field_id`])},
-			}
-			fieldValueId, err := m.Where2(wheres).Value(`id`)
-			if err != nil {
-				_ = m.Rollback()
-				return err
-			}
-			if cast.ToUint(fieldValueId) == 0 { // New field, insert if no data
-				fieldValue[`form_entry_id`] = formEntryId
-				fieldValue[`create_time`] = tool.Time2Int()
-				_, err = m.Insert(fieldValue)
-			} else { // Update logic
-				_, err = m.Where2(wheres).Update(fieldValue)
-			}
-			if err != nil {
-				_ = m.Rollback()
-				return err
-			}
-		}
-	} else {
-		formEntryId, err := msql.Model(`form_entry`, define.Postgres).Insert(msql.Datas{
-			`admin_user_id`: adminUserId,
-			`form_id`:       formId,
-			`create_time`:   tool.Time2Int(),
-			`update_time`:   tool.Time2Int(),
-		}, `id`)
-		if err != nil {
-			_ = m.Rollback()
-			return err
-		}
-		for _, fieldValue := range fieldValues {
-			fieldValue[`form_entry_id`] = formEntryId
-			fieldValue[`create_time`] = tool.Time2Int()
-			_, err = m.Insert(fieldValue)
-			if err != nil {
-				_ = m.Rollback()
-				return err
-			}
-		}
-	}
-	err = m.Commit()
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
 func BuildFunctionTools(formIdList []string, adminUserId int) ([]chat.Tool, error) {
 	var functionTools []chat.Tool
 	forms, err := msql.Model(`form`, define.Postgres).
@@ -434,7 +269,7 @@ func BuildFunctionTools(formIdList []string, adminUserId int) ([]chat.Tool, erro
 }
 
 func SaveFormData(adminUserId, robotId int, functionToolCall chat.ToolCall) error {
-	if _, ok := IsWorkFlowFuncCall(cast.ToString(adminUserId), functionToolCall.Function.Name); ok {
+	if robotKey, ok := IsWorkFlowFuncCall(cast.ToString(adminUserId), functionToolCall.Function.Name); ok && robotKey != `` {
 		return nil
 	}
 	robot, err := msql.Model(`chat_ai_robot`, define.Postgres).
@@ -457,7 +292,7 @@ func SaveFormData(adminUserId, robotId int, functionToolCall chat.ToolCall) erro
 	for _, form := range forms {
 		if functionToolCall.Function.Name == form[`name`] {
 			entryValues := make(map[string]any)
-			err := json.Unmarshal([]byte(functionToolCall.Function.Arguments), &entryValues)
+			err := DecodeFormJSON(functionToolCall.Function.Arguments, &entryValues)
 			if err != nil {
 				return err
 			}

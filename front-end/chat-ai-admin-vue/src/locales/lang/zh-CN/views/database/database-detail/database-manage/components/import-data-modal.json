@@ -11,6 +11,7 @@
   "result_subtitle": "导入成功{success}，导入失败{fail}",
   "result_subtitle_tip": "您可以下载失败数据，修改后重新导入",
   "btn_download_fail": "下载失败数据",
+  "msg_download_failed": "失败数据下载失败，请重试",
   "msg_upload_failed": "{name} file upload failed.",
   "template_name_excel": "导入数据模板.csv",
   "template_name_json": "导入数据模板.json",

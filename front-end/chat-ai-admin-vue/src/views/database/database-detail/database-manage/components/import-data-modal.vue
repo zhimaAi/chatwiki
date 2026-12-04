@@ -70,6 +70,7 @@ import { ref } from 'vue'
 import { InboxOutlined, EyeOutlined, DeleteOutlined } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/modules/user'
 import { tableToExcel, exportToJsonWithSaver } from '@/utils/index'
+import { exportAoAToXlsx } from '@/utils/export/xlsx'
 import { useRoute } from 'vue-router'
 import dayjs from 'dayjs'
 import { uploadFormFile, getUploadFormFileProc } from '@/api/database'
@@ -180,20 +181,24 @@ const resultOpen = ref(false)
 
 const percent = ref(10)
 
-const downFailData = () => {
-  let str = 'id,'
-  let fieds = ['id']
-  for (let key in resultInfo.err_data[0]) {
-    if (key != 'id' && key != 'err_msg') {
-      str += key + ','
-      fieds.push(key)
-    }
+const downFailData = async () => {
+  try {
+    const failedRows = resultInfo.err_data
+    const fields = new Set(failedRows.flatMap((row) => Object.keys(row)))
+    fields.delete('id')
+    fields.delete('err_msg')
+    const headers = ['id', ...fields, 'err_msg']
+    const rows = [
+      headers,
+      ...failedRows.map((row) =>
+        headers.map((field) => (Object.hasOwn(row, field) ? String(row[field] ?? '') : ''))
+      )
+    ]
+    const fileName = t('fail_data_name') + dayjs().format('YYYY_MM_DD HH_mm') + '.xlsx'
+    await exportAoAToXlsx({ fileName, rows })
+  } catch {
+    message.error(t('msg_download_failed'))
   }
-  str = str + 'err_msg\n'
-  fieds.push('err_msg')
-  let jsonData = resultInfo.err_data
-  let name = t('fail_data_name') + dayjs().format('YYYY/MM/DD HH:mm') + '.xlsx'
-  tableToExcel(str, jsonData, fieds, name)
 }
 
 defineExpose({

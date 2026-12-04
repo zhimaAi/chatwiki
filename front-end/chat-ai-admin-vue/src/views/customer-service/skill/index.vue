@@ -25,23 +25,13 @@
           </article>
         </div>
       </section>
-
-      <footer v-if="canCreateAgent" class="create-agent">
-        <div><h2>{{ t('create_title') }}</h2><p>{{ t('create_description') }}</p></div>
-        <a-button type="primary" class="create-agent-button" @click="openCreator"><PlusOutlined />{{ t('create_agent') }}</a-button>
-      </footer>
     </div>
-    <AddAgentAlert v-if="canCreateAgent" ref="creator" @ok="emit('robot-created', $event)" />
   </section>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
-import { PlusOutlined } from '@ant-design/icons-vue'
 import { useI18n } from '@/hooks/web/useI18n'
-import { checkRole } from '@/utils/permission'
 import CustomerPageHeader from '../components/page-header.vue'
-import AddAgentAlert from '@/views/clawbot/components/add-agent-alert.vue'
 import agentIllustration from '@/assets/img/customer-service/skill/agent-reasoning.png'
 import noticeIcon from '@/assets/img/customer-service/skill/notice.svg'
 import planningIcon from '@/assets/img/customer-service/skill/planning.svg'
@@ -49,17 +39,12 @@ import toolsIcon from '@/assets/img/customer-service/skill/tools.svg'
 import memoryIcon from '@/assets/img/customer-service/skill/memory.svg'
 
 const { t } = useI18n('views.customer-service.skill.index')
-const emit = defineEmits(['switch-agent', 'robot-created'])
-const creator = ref(null)
-const canCreateAgent = computed(() => checkRole(['ClawBotCreate']))
+const emit = defineEmits(['switch-agent'])
 const benefits = [
   { key: 'planning', icon: planningIcon },
   { key: 'tools', icon: toolsIcon },
   { key: 'memory', icon: memoryIcon }
 ]
-function openCreator() {
-  if (canCreateAgent.value) creator.value?.open()
-}
 </script>
 
 <style lang="less" scoped>
@@ -121,22 +106,6 @@ p { font-size: 14px; line-height: 22px; }
   p { margin-top: 8px; color: #5a5a5a; }
 }
 .benefit-icon { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 6px; background: #f1f6fe; }
-.create-agent {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 24px;
-  margin-top: auto;
-  padding: 20px 24px;
-  border: 1px solid #e8e8e8;
-  border-radius: 12px;
-  background: #f1f6fe;
-  h2 { font-size: 18px; line-height: 26px; }
-  p { margin-top: 4px; color: #5a5a5a; }
-}
-.create-agent-button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 20px; border-radius: 6px; }
 @media (max-width: 1300px) {
   .intro-copy { padding: 24px; }
   .agent-illustration { width: 36%; }

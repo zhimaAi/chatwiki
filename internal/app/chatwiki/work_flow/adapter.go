@@ -716,7 +716,7 @@ func (n *LlmNode) Running(flow *WorkFlow) (output common.SimpleFields, nextNodeK
 		list = append(list, val.Params)
 	}
 	confPrompt := flow.VariableReplace(n.params.Prompt)
-	prompt, libraryContent := common.FormatSystemPrompt(flow.params.Lang, flow.params.AdminUserId, confPrompt, list)
+	prompt, libraryContent := common.FormatSystemPrompt(flow.params.Lang, flow.params.AdminUserId, confPrompt, list, false)
 	if n.params.Role == define.PromptRoleTypeUser {
 		messages = append(messages, chat.Message{Role: chat.RoleSystem, Content: chat.MessageContent{Text: tea.String(libraryContent)}})
 		debugLog.Vals = append(debugLog.Vals, common.Val{Object: map[string]string{`type`: `prompt`, `content`: libraryContent}})
@@ -770,7 +770,7 @@ func (n *LlmNode) Running(flow *WorkFlow) (output common.SimpleFields, nextNodeK
 		debugLog.Key:                 debugLog,
 	}
 	if err != nil {
-		err = errors.New(i18n.Show(flow.params.Lang, `llm_request_failed`, err.Error()))
+		err = common.WithChatReplyErrorMessage(err, i18n.Show(flow.params.Lang, `llm_request_failed`, err.Error()))
 		return
 	}
 	llmTime := int(requestTime)
@@ -1031,7 +1031,7 @@ func (n *QuestionOptimizeNode) Running(flow *WorkFlow) (output common.SimpleFiel
 		debugLog.Key: debugLog,
 	}
 	if err != nil {
-		err = errors.New(i18n.Show(flow.params.Lang, `llm_request_failed`, err.Error()))
+		err = common.WithChatReplyErrorMessage(err, i18n.Show(flow.params.Lang, `llm_request_failed`, err.Error()))
 		return
 	}
 	llmTime := int(requestTime)
@@ -1132,7 +1132,7 @@ func (n *ParamsExtractorNode) Running(flow *WorkFlow) (outputs common.SimpleFiel
 		debugLog.Key: debugLog,
 	}
 	if err != nil {
-		err = errors.New(i18n.Show(flow.params.Lang, `llm_request_failed`, err.Error()))
+		err = common.WithChatReplyErrorMessage(err, i18n.Show(flow.params.Lang, `llm_request_failed`, err.Error()))
 		return
 	}
 	parsedResult := make([]map[string]any, 0)
@@ -1218,12 +1218,15 @@ func (n *FormDeleteNode) Running(flow *WorkFlow) (_ common.SimpleFields, nextNod
 		condition.RuleValue2 = flow.VariableReplace(condition.RuleValue2)
 		where[idx] = condition
 	}
-	_, err = msql.Model(`form_entry`, define.Postgres).
-		Where(`admin_user_id`, cast.ToString(flow.params.AdminUserId)).
-		Where(`form_id`, cast.ToString(n.params.FormId.Int())).Where(`delete_time`, `0`).
-		Where(common.BuildFilterConditionSql(n.params.Typ.Int(), where)).
-		Update(msql.Datas{`delete_time`: tool.Time2Int()})
+	if len(where) == 0 {
+		return nil, ``, errors.New(i18n.Show(flow.params.Lang, `condition_list_cannot_be_empty`))
+	}
+	m, err := common.FormEntryQuery(flow.params.AdminUserId, n.params.FormId.Int(), n.params.Typ.Int(), where)
 	if err != nil {
+		return
+	}
+	if _, err = m.Update(msql.Datas{`delete_time`: tool.Time2Int()}); err != nil {
+		logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())
 		return
 	}
 	nextNodeKey = n.nextNodeKey
@@ -1250,29 +1253,12 @@ func (n *FormUpdateNode) Running(flow *WorkFlow) (_ common.SimpleFields, nextNod
 		condition.RuleValue2 = flow.VariableReplace(condition.RuleValue2)
 		where[idx] = condition
 	}
-	entryIds, err := msql.Model(`form_entry`, define.Postgres).
-		Where(`admin_user_id`, cast.ToString(flow.params.AdminUserId)).
-		Where(`form_id`, cast.ToString(n.params.FormId.Int())).Where(`delete_time`, `0`).
-		Where(common.BuildFilterConditionSql(n.params.Typ.Int(), where)).ColumnArr(`id`)
-	if err != nil {
-		return
+	entryValues := make(map[string]any)
+	for _, field := range n.params.Datas {
+		entryValues[field.Name] = flow.VariableReplace(field.Value)
 	}
-	if len(entryIds) > 0 {
-		errs := make([]string, 0)
-		entryValues := make(map[string]any)
-		for _, field := range n.params.Datas {
-			entryValues[field.Name] = flow.VariableReplace(field.Value)
-		}
-		for _, entryId := range entryIds {
-			err = common.SaveFormEntry(flow.params.AdminUserId, n.params.FormId.Int(), cast.ToInt(entryId), entryValues)
-			if err != nil {
-				errs = append(errs, err.Error())
-			}
-		}
-		if len(errs) > 0 {
-			err = errors.New(strings.Join(errs, "\n"))
-			return
-		}
+	if err = common.UpdateFormEntries(flow.params.AdminUserId, n.params.FormId.Int(), entryValues, n.params.Typ.Int(), where); err != nil {
+		return
 	}
 	nextNodeKey = n.nextNodeKey
 	return
@@ -1300,61 +1286,56 @@ func (n *FormSelectNode) Running(flow *WorkFlow) (output common.SimpleFields, ne
 	}
 	orderBy := make([]string, 0)
 	for _, order := range n.params.Order {
+		if !tool.InArrayString(order.Name, []string{`id`, `create_time`, `update_time`}) {
+			return nil, ``, errors.New(i18n.Show(flow.params.Lang, `sort_operation_not_support`, order.Name))
+		}
 		if order.IsAsc { // Ascending
 			orderBy = append(orderBy, fmt.Sprintf(`%s asc`, order.Name))
 		} else { // Descending
 			orderBy = append(orderBy, fmt.Sprintf(`%s desc`, order.Name))
 		}
 	}
-	entryIds, err := msql.Model(`form_entry`, define.Postgres).
+	fieldsQuery := msql.Model(`form_field`, define.Postgres).
 		Where(`admin_user_id`, cast.ToString(flow.params.AdminUserId)).
-		Where(`form_id`, cast.ToString(n.params.FormId.Int())).Where(`delete_time`, `0`).
-		Where(common.BuildFilterConditionSql(n.params.Typ.Int(), where)).
-		Order(strings.Join(orderBy, `,`)).Limit(n.params.Limit.Int()).ColumnArr(`id`)
+		Where(`form_id`, cast.ToString(n.params.FormId.Int()))
+	if len(n.params.Fields) > 0 {
+		names := make([]any, 0, len(n.params.Fields))
+		for _, field := range n.params.Fields {
+			names = append(names, field.Name)
+		}
+		fieldsQuery.WhereIn(`name`, names...)
+	}
+	fields, err := fieldsQuery.ColumnObj(`id`, `name`)
+	if err != nil {
+		logs.Error(`sql:%s,err:%s`, fieldsQuery.GetLastSql(), err.Error())
+		return
+	}
+	fieldIds := make([]string, 0, len(fields))
+	for _, field := range n.params.Fields {
+		if fieldId, exists := fields[field.Name]; exists {
+			fieldIds = append(fieldIds, fieldId)
+		}
+	}
+	m, err := common.FormEntryQuery(flow.params.AdminUserId, n.params.FormId.Int(), n.params.Typ.Int(), where)
 	if err != nil {
 		return
 	}
-	// Concatenate data
-	list := make([]map[string]any, len(entryIds))
-	if len(entryIds) > 0 {
-		fields, ok := msql.Model(`form_field`, define.Postgres).
-			Where(`admin_user_id`, cast.ToString(flow.params.AdminUserId)).
-			Where(`form_id`, cast.ToString(n.params.FormId.Int())).ColumnMap(`id,type`, `name`)
-		if ok != nil {
-			err = ok
-			return
-		}
-		values, ok := msql.Model(`form_field_value`, define.Postgres).
-			Where(`admin_user_id`, cast.ToString(flow.params.AdminUserId)).
-			Where(`form_entry_id`, `in`, strings.Join(entryIds, `,`)).
-			ColumnMap(`type,string_content,integer_content,number_content,boolean_content`,
-				`concat(form_entry_id, '-', form_field_id) uni`)
-		if ok != nil {
-			err = ok
-			return
-		}
-		for idx, entryId := range entryIds {
-			list[idx] = map[string]any{`id`: cast.ToInt(entryId)}
-			for _, field := range n.params.Fields {
-				item := values[fmt.Sprintf(`%s-%s`, entryId, fields[field.Name][`id`])]
-				var value any = item[fmt.Sprintf(`%s_content`, item[`type`])]
-				switch fields[field.Name][`type`] {
-				case `string`:
-					value = cast.ToString(value)
-				case `integer`:
-					value = cast.ToInt(value)
-				case `number`:
-					value = cast.ToFloat64(value)
-				case `boolean`:
-					value = cast.ToBool(value)
-				}
-				list[idx][field.Name] = value
-			}
-		}
+	common.ProjectFormEntryData(m, flow.params.AdminUserId, n.params.FormId.Int(), fieldIds)
+	entries, err := m.Order(strings.Join(orderBy, `,`)).Limit(n.params.Limit.Int()).Select()
+	if err != nil {
+		logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())
+		return
 	}
-	// Assemble output results
-	vals := make([]common.Val, 0)
-	for _, obj := range list {
+	vals := make([]common.Val, 0, len(entries))
+	for _, entry := range entries {
+		data, err := common.DecodeFormEntryData(entry[`entry_data`])
+		if err != nil {
+			return nil, ``, err
+		}
+		obj := map[string]any{`id`: cast.ToInt(entry[`id`])}
+		for _, field := range n.params.Fields {
+			obj[field.Name] = data[fields[field.Name]]
+		}
 		vals = append(vals, common.Val{Object: obj})
 	}
 	total := len(vals)

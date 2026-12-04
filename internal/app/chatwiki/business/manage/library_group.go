@@ -8,6 +8,7 @@ import (
 	"chatwiki/internal/app/chatwiki/i18n"
 	"chatwiki/internal/app/chatwiki/middlewares"
 	"chatwiki/internal/pkg/lib_web"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
@@ -45,68 +46,66 @@ func SaveLibraryGroup(c *gin.Context) {
 	if userId = GetAdminUserId(c); userId == 0 {
 		return
 	}
-	//get params
-	id := cast.ToInt64(c.PostForm(`id`))
-	libraryId := cast.ToInt(c.PostForm(`library_id`))
-	groupType := cast.ToInt(c.DefaultPostForm(`group_type`, `0`))
-	groupName := strings.TrimSpace(c.PostForm(`group_name`))
-	//check required
-	if id < 0 || libraryId <= 0 || len(groupName) == 0 {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
+	var req struct {
+		ID          int     `form:"id" binding:"min=0"`
+		LibraryID   int     `form:"library_id" binding:"gt=0"`
+		GroupType   int     `form:"group_type" binding:"oneof=0 1"`
+		ParentID    *int    `form:"parent_id" binding:"omitempty,min=0"`
+		Name        string  `form:"group_name"`
+		Description *string `form:"description" binding:"omitempty,max=255"`
+		Examples    bool    `form:"examples"`
+	}
+	if err := c.ShouldBind(&req); err != nil {
+		common.FmtError(c, "param_err", "library_group")
 		return
 	}
-	info, err := common.GetLibraryInfo(libraryId, userId)
-	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+	groupName := strings.TrimSpace(req.Name)
+	if !req.Examples && (groupName == "" || utf8.RuneCountInString(groupName) > 50) {
+		common.FmtError(c, "param_invalid", "group_name")
 		return
 	}
-	if len(info) == 0 {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
-		return
-	}
-	if utf8.RuneCountInString(groupName) > 50 {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_invalid`, `group_name`))))
-		return
-	}
-	//data check
-	m := msql.Model(`chat_ai_library_group`, define.Postgres)
-	if id > 0 {
-		groupId, err := m.Where(`id`, cast.ToString(id)).Where(`admin_user_id`, cast.ToString(userId)).Value(`id`)
+	editLibraryGroups(c, userId, req.LibraryID, func(tx *sql.Tx) (any, error) {
+		groups, err := loadLibraryGroups(c, tx, userId, req.LibraryID, req.GroupType)
 		if err != nil {
-			logs.Error(err.Error())
-			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-			return
+			return nil, err
 		}
-		if cast.ToUint(groupId) == 0 {
-			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
-			return
+		if req.Examples {
+			if len(groups) > 0 {
+				return nil, libraryGroupExamplesExist
+			}
+			return nil, insertLibraryGroupExamples(c, tx, userId, req.LibraryID, req.GroupType)
 		}
-	}
-	//database dispose
-	data := msql.Datas{
-		`library_id`:  libraryId,
-		`group_name`:  groupName,
-		`update_time`: tool.Time2Int(),
-	}
-	if id > 0 {
-		_, err = m.Where(`id`, cast.ToString(id)).Update(data)
-	} else {
-		data[`admin_user_id`] = userId
-		if groupType != define.LibraryGroupTypeQA {
-			sort, _ := m.Where(`admin_user_id`, cast.ToString(userId)).Where(`group_type`, cast.ToString(groupType)).Max(`sort`)
-			data[`sort`] = cast.ToInt(sort) + 1
+		group := findLibraryGroup(groups, req.ID)
+		if req.ID > 0 && group.id == 0 {
+			return nil, libraryGroupNotFound
 		}
-		data[`create_time`] = data[`update_time`]
-		data[`group_type`] = groupType
-		id, err = m.Insert(data, `id`)
-	}
-	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		return
-	}
-	c.String(http.StatusOK, lib_web.FmtJson(id, nil))
+		parentID := group.parentID
+		if req.ParentID != nil {
+			parentID = *req.ParentID
+		}
+		if err := validateLibraryGroupChange(groups, group, parentID, groupName); err != nil {
+			return nil, err
+		}
+		ctx := c.Request.Context()
+		now := tool.Time2Int()
+		if group.id == 0 {
+			var id int
+			err := tx.QueryRowContext(ctx, `
+				INSERT INTO chat_ai_library_group (admin_user_id, library_id, group_type, parent_id, group_name, description, sort, create_time, update_time)
+				VALUES ($1, $2, $3, $4, $5, COALESCE($6, ''), CASE WHEN $3 = 1 THEN (
+					SELECT COALESCE(MAX(sort), 0) + 1 FROM chat_ai_library_group
+					WHERE admin_user_id = $1 AND library_id = $2 AND group_type = $3 AND parent_id = $4
+				) ELSE 0 END, $7, $7) RETURNING id
+			`, userId, req.LibraryID, req.GroupType, parentID, groupName, req.Description, now).Scan(&id)
+			return id, err
+		}
+		_, err = tx.ExecContext(ctx, `
+			UPDATE chat_ai_library_group SET group_name = $1, parent_id = $2, description = COALESCE($3, description),
+				sort = CASE WHEN parent_id = $2 THEN sort ELSE 0 END, update_time = $4
+			WHERE id = $5
+		`, groupName, parentID, req.Description, now, group.id)
+		return group.id, err
+	})
 }
 
 func DeleteLibraryGroup(c *gin.Context) {
@@ -114,44 +113,54 @@ func DeleteLibraryGroup(c *gin.Context) {
 	if userId = GetAdminUserId(c); userId == 0 {
 		return
 	}
-	id := cast.ToInt(c.PostForm(`id`))
-	groupType := cast.ToInt(c.DefaultPostForm(`group_type`, `0`))
-	if id <= 0 {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
+	var req struct {
+		ID int `form:"id" binding:"gt=0"`
+	}
+	if err := c.ShouldBind(&req); err != nil {
+		common.FmtError(c, "param_invalid", "id")
 		return
 	}
 	m := msql.Model(`chat_ai_library_group`, define.Postgres)
-	libraryId, err := m.Where(`id`, cast.ToString(id)).Where(`admin_user_id`, cast.ToString(userId)).Value(`library_id`)
+	group, err := m.Where(`id`, cast.ToString(req.ID)).Where(`admin_user_id`, cast.ToString(userId)).
+		Field(`library_id,group_type`).Find()
 	if err != nil {
 		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+		common.FmtError(c, `sys_err`)
 		return
 	}
-	if cast.ToUint(libraryId) == 0 {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
+	libraryId := cast.ToInt(group[`library_id`])
+	if libraryId <= 0 {
+		common.FmtError(c, `no_data`)
 		return
 	}
-	//dispose relation data
-	relationModel := msql.Model(`chat_ai_library_file_data`, define.Postgres)
-	if groupType == define.LibraryGroupTypeFile {
-		relationModel = msql.Model(`chat_ai_library_file`, define.Postgres)
-	}
-	_, err = relationModel.Where(`admin_user_id`, cast.ToString(userId)).
-		Where(`library_id`, libraryId).Where(`group_id`, cast.ToString(id)).
-		Update(msql.Datas{`group_id`: `0`, `update_time`: tool.Time2Int()})
-	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		return
-	}
-	//database dispose
-	_, err = m.Where(`id`, cast.ToString(id)).Where(`admin_user_id`, cast.ToString(userId)).Delete()
-	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		return
-	}
-	c.String(http.StatusOK, lib_web.FmtJson(nil, nil))
+	groupType := cast.ToInt(group[`group_type`])
+	ctx := c.Request.Context()
+	editLibraryGroups(c, userId, libraryId, func(tx *sql.Tx) (any, error) {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM chat_ai_library_group WHERE id = $1 AND admin_user_id = $2 AND library_id = $3)", req.ID, userId, libraryId).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, libraryGroupNotFound
+		}
+		where := "admin_user_id = $1 AND library_id = $2 AND group_type = $3 AND (id = $4 OR parent_id = $4)"
+		tables := []string{"chat_ai_library_file"}
+		if groupType == define.LibraryGroupTypeQA {
+			// QA imports store the group on both the source file and its individual questions.
+			tables = append(tables, "chat_ai_library_file_data")
+		}
+		for _, table := range tables {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE `+table+` SET group_id = 0, update_time = $5
+				WHERE admin_user_id = $1 AND library_id = $2
+				AND group_id IN (SELECT id FROM chat_ai_library_group WHERE `+where+`)
+			`, userId, libraryId, groupType, req.ID, tool.Time2Int()); err != nil {
+				return nil, err
+			}
+		}
+		_, err := tx.ExecContext(ctx, "DELETE FROM chat_ai_library_group WHERE "+where, userId, libraryId, groupType, req.ID)
+		return nil, err
+	})
 }
 
 func GetLibraryListGroup(c *gin.Context) {
