@@ -306,19 +306,21 @@ func CheckSplitParams(libraryInfo msql.Params, splitParams define.SplitParams, l
 	return splitParams, nil
 }
 
-func CheckLibraryImage(images []string) (string, error) {
-	extensions := strings.Join(define.ImageAllowExt, "|")
-	pattern := `(?i)^\/upload\/chat_ai\/\d+\/library_image\/\d+\/[a-f0-9]{32}\.(` + extensions + `)$`
-	re := regexp.MustCompile(pattern)
-	for _, image := range images {
-		if IsUrl(image) { //oss file
-			ext := strings.ToLower(strings.TrimLeft(filepath.Ext(image), `.`))
-			if !tool.InArrayString(ext, define.ImageAllowExt) {
-				return ``, InvalidLibraryImageError
-			}
-		} else { //local file
-			if !re.MatchString(image) {
-				return "", InvalidLibraryImageError
+func CheckLibraryImage(images []string, createFromTemplate int) (string, error) {
+	if createFromTemplate == 0 {
+		extensions := strings.Join(define.ImageAllowExt, "|")
+		pattern := `(?i)^\/upload\/chat_ai\/\d+\/library_image\/\d+\/[a-f0-9]{32}\.(` + extensions + `)$`
+		re := regexp.MustCompile(pattern)
+		for _, image := range images {
+			if IsUrl(image) { //oss file
+				ext := strings.ToLower(strings.TrimLeft(filepath.Ext(image), `.`))
+				if !tool.InArrayString(ext, define.ImageAllowExt) {
+					return ``, InvalidLibraryImageError
+				}
+			} else { //local file
+				if !re.MatchString(image) {
+					return "", InvalidLibraryImageError
+				}
 			}
 		}
 	}
@@ -332,25 +334,27 @@ func CheckLibraryImage(images []string) (string, error) {
 	return string(jsonImages), nil
 }
 
-func CheckLibraryImageAndVideo(images []string) (string, error) {
-	//images pattern
-	imagesExtensions := strings.Join(define.ImageAllowExt, "|")
-	imagesPattern := `(?i)^\/upload\/chat_ai\/\d+\/library_image\/\d+\/[a-f0-9]{32}\.(` + imagesExtensions + `)$`
-	imagesRe := regexp.MustCompile(imagesPattern)
-	//video pattern
-	videoExtensions := strings.Join(define.VideoAllowExt, "|")
-	videoPattern := `(?i)^\/upload\/chat_ai\/\d+\/library_video\/\d+\/[a-f0-9]{32}\.(` + videoExtensions + `)$`
-	videoRe := regexp.MustCompile(videoPattern)
+func CheckLibraryImageAndVideo(images []string, createFromTemplate int) (string, error) {
+	if createFromTemplate == 0 {
+		//images pattern
+		imagesExtensions := strings.Join(define.ImageAllowExt, "|")
+		imagesPattern := `(?i)^\/upload\/chat_ai\/\d+\/library_image\/\d+\/[a-f0-9]{32}\.(` + imagesExtensions + `)$`
+		imagesRe := regexp.MustCompile(imagesPattern)
+		//video pattern
+		videoExtensions := strings.Join(define.VideoAllowExt, "|")
+		videoPattern := `(?i)^\/upload\/chat_ai\/\d+\/library_video\/\d+\/[a-f0-9]{32}\.(` + videoExtensions + `)$`
+		videoRe := regexp.MustCompile(videoPattern)
 
-	for _, image := range images {
-		ext := strings.ToLower(strings.TrimLeft(filepath.Ext(image), `.`))
-		if IsUrl(image) { //oss file
-			if !tool.InArrayString(ext, define.ImageAllowExt) && !tool.InArrayString(ext, define.VideoAllowExt) {
-				return ``, InvalidLibraryImageVideoError
-			}
-		} else { //local file
-			if !imagesRe.MatchString(image) && !videoRe.MatchString(image) {
-				return "", InvalidLibraryImageVideoError
+		for _, image := range images {
+			ext := strings.ToLower(strings.TrimLeft(filepath.Ext(image), `.`))
+			if IsUrl(image) { //oss file
+				if !tool.InArrayString(ext, define.ImageAllowExt) && !tool.InArrayString(ext, define.VideoAllowExt) {
+					return ``, InvalidLibraryImageVideoError
+				}
+			} else { //local file
+				if !imagesRe.MatchString(image) && !videoRe.MatchString(image) {
+					return "", InvalidLibraryImageVideoError
+				}
 			}
 		}
 	}

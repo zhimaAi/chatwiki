@@ -17,9 +17,7 @@
   "move_up": "Move up",
   "move_down": "Move down",
   "delete_group": "Delete group",
-  "add_examples": "Add example groups",
   "delete_qa_group_content": "This group and its subgroups will be deleted. Their Q&A entries will move to Ungrouped.",
   "delete_file_group_content": "This group and its subgroups will be deleted. Their documents will move to Ungrouped.",
-  "group_moved": "Moved {name}",
-  "add_examples_success": "Example groups added"
+  "group_moved": "Moved {name}"
 }

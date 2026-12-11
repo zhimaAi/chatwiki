@@ -133,7 +133,7 @@ func UnknownIssueSummaryAnswer(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `length_error`))))
 		return
 	}
-	jsonImages, err := common.CheckLibraryImage(images)
+	jsonImages, err := common.CheckLibraryImage(images, 0)
 	if err != nil {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_invalid`, `images`))))
 		return

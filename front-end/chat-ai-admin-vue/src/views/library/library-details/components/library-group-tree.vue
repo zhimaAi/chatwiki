@@ -1,12 +1,12 @@
 <template>
-  <div ref="tree" class="library-group-tree" @keydown.esc="clearDrag">
+  <div ref="tree" class="library-group-tree">
     <TransitionGroup tag="ul" name="group-order" class="group-list" role="list">
       <li
         v-for="{ group, children } in visibleGroups"
         :key="group.id"
         class="group-item"
       >
-        <div class="group-row" :class="rowClass(group)" :data-group-id="group.id">
+        <div class="group-row" :class="rowClass(group)" :data-group-id="group.id" @pointerdown="startDrag($event, group)">
           <button
             v-if="children.length"
             type="button"
@@ -16,21 +16,9 @@
             :aria-controls="childrenId(group)"
             @click="toggle(group)"
           >
-            <RightOutlined :class="{ expanded: expanded(group) }" />
+            <img class="group-arrow" :class="{ expanded: expanded(group) }" :src="arrowDownIcon" alt="" draggable="false" />
           </button>
           <span v-else class="expand-space"></span>
-          <svg-icon
-            v-if="canDrag && Number(group.id) > 0"
-            name="drag"
-            class="group-drag"
-            aria-hidden="true"
-            @pointerdown="startDrag($event, group)"
-            @pointermove="updateDrag"
-            @pointerup="finishDrag"
-            @pointercancel="clearDrag"
-            @lostpointercapture="clearDrag"
-          />
-          <span v-else-if="canDrag" class="drag-space" aria-hidden="true"></span>
           <button
             type="button"
             class="group-select"
@@ -38,25 +26,26 @@
             :title="group.description || group.group_name"
             @click="emit('select', group)"
           >
-            <FolderOutlined />
             <span class="group-name">{{ group.group_name }}</span>
-            <span class="group-count">{{ group.total || 0 }}</span>
           </button>
-          <a-dropdown v-if="!readonly && Number(group.id) > 0" :trigger="['click']" placement="bottomRight">
-            <button type="button" class="group-icon group-more" :aria-label="t('group_actions', { name: group.group_name })">
-              <EllipsisOutlined />
-            </button>
-            <template #overlay>
-              <a-menu @click="({ key }) => menuAction(key, group)">
-                <a-menu-item key="rename">{{ t('title_rename_group') }}</a-menu-item>
-                <a-menu-item key="edit">{{ t('title_edit_group') }}</a-menu-item>
-                <a-menu-item key="add-child">{{ t('title_create_subgroup') }}</a-menu-item>
-                <a-menu-item v-if="!search.trim() && sibling(group, -1)" key="up">{{ t('move_up') }}</a-menu-item>
-                <a-menu-item v-if="!search.trim() && sibling(group, 1)" key="down">{{ t('move_down') }}</a-menu-item>
-                <a-menu-item key="delete" danger>{{ t('delete_group') }}</a-menu-item>
-              </a-menu>
-            </template>
-          </a-dropdown>
+          <div v-if="!readonly && Number(group.id) > 0" class="group-actions">
+            <a-dropdown :trigger="['click']" placement="bottomRight">
+              <button type="button" class="group-icon group-more" :aria-label="t('group_actions', { name: group.group_name })">
+                <EllipsisOutlined />
+              </button>
+              <template #overlay>
+                <a-menu @click="({ key }) => menuAction(key, group)">
+                  <a-menu-item key="rename">{{ t('title_rename_group') }}</a-menu-item>
+                  <a-menu-item key="edit">{{ t('title_edit_group') }}</a-menu-item>
+                  <a-menu-item key="add-child">{{ t('title_create_subgroup') }}</a-menu-item>
+                  <a-menu-item v-if="!search.trim() && sibling(group, -1)" key="up">{{ t('move_up') }}</a-menu-item>
+                  <a-menu-item v-if="!search.trim() && sibling(group, 1)" key="down">{{ t('move_down') }}</a-menu-item>
+                  <a-menu-item key="delete" danger>{{ t('delete_group') }}</a-menu-item>
+                </a-menu>
+              </template>
+            </a-dropdown>
+          </div>
+          <span class="group-count">{{ group.total || 0 }}</span>
         </div>
         <TransitionGroup
           v-if="children.length"
@@ -68,18 +57,7 @@
           role="list"
         >
           <li v-for="child in children" :key="child.id">
-            <div class="group-row" :class="rowClass(child)" :data-group-id="child.id">
-              <svg-icon
-                v-if="canDrag"
-                name="drag"
-                class="group-drag"
-                aria-hidden="true"
-                @pointerdown="startDrag($event, child)"
-                @pointermove="updateDrag"
-                @pointerup="finishDrag"
-                @pointercancel="clearDrag"
-                @lostpointercapture="clearDrag"
-              />
+            <div class="group-row" :class="rowClass(child)" :data-group-id="child.id" @pointerdown="startDrag($event, child)">
               <button
                 type="button"
                 class="group-select"
@@ -87,36 +65,32 @@
                 :title="child.description || child.group_path || child.group_name"
                 @click="emit('select', child)"
               >
-                <FolderOutlined />
                 <span class="group-name">{{ child.group_name }}</span>
-                <span class="group-count">{{ child.total || 0 }}</span>
               </button>
-              <a-dropdown v-if="!readonly" :trigger="['click']" placement="bottomRight">
-                <button type="button" class="group-icon group-more" :aria-label="t('group_actions', { name: child.group_path || child.group_name })">
-                  <EllipsisOutlined />
-                </button>
-                <template #overlay>
-                  <a-menu @click="({ key }) => menuAction(key, child)">
-                    <a-menu-item key="rename">{{ t('title_rename_group') }}</a-menu-item>
-                    <a-menu-item key="edit">{{ t('title_edit_group') }}</a-menu-item>
-                    <a-menu-item v-if="!search.trim() && sibling(child, -1)" key="up">{{ t('move_up') }}</a-menu-item>
-                    <a-menu-item v-if="!search.trim() && sibling(child, 1)" key="down">{{ t('move_down') }}</a-menu-item>
-                    <a-menu-item key="delete" danger>{{ t('delete_group') }}</a-menu-item>
-                  </a-menu>
-                </template>
-              </a-dropdown>
+              <div v-if="!readonly" class="group-actions">
+                <a-dropdown :trigger="['click']" placement="bottomRight">
+                  <button type="button" class="group-icon group-more" :aria-label="t('group_actions', { name: child.group_path || child.group_name })">
+                    <EllipsisOutlined />
+                  </button>
+                  <template #overlay>
+                    <a-menu @click="({ key }) => menuAction(key, child)">
+                      <a-menu-item key="rename">{{ t('title_rename_group') }}</a-menu-item>
+                      <a-menu-item key="edit">{{ t('title_edit_group') }}</a-menu-item>
+                      <a-menu-item v-if="!search.trim() && sibling(child, -1)" key="up">{{ t('move_up') }}</a-menu-item>
+                      <a-menu-item v-if="!search.trim() && sibling(child, 1)" key="down">{{ t('move_down') }}</a-menu-item>
+                      <a-menu-item key="delete" danger>{{ t('delete_group') }}</a-menu-item>
+                    </a-menu>
+                  </template>
+                </a-dropdown>
+              </div>
+              <span class="group-count">{{ child.total || 0 }}</span>
             </div>
           </li>
         </TransitionGroup>
       </li>
     </TransitionGroup>
-    <button v-if="!readonly && groups.length === 2 && !search.trim()" type="button" class="example-button" @click="emit('action', { key: 'examples' })">
-      {{ t('add_examples') }}
-    </button>
     <Teleport to="body">
       <div v-if="dragPreview" class="group-drag-preview" :style="dragPreview" aria-hidden="true">
-        <svg-icon name="drag" />
-        <FolderOutlined />
         <span class="group-name">{{ drag.group.group_name }}</span>
       </div>
     </Teleport>
@@ -124,8 +98,9 @@
 </template>
 
 <script setup>
-import { computed, ref, useId, watch } from 'vue'
-import { EllipsisOutlined, FolderOutlined, RightOutlined } from '@ant-design/icons-vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { EllipsisOutlined } from '@ant-design/icons-vue'
+import arrowDownIcon from '@/assets/img/customer-service/sidebar/arrow-down.svg'
 import { useI18n } from '@/hooks/web/useI18n'
 
 const { t } = useI18n('views.library.library-details.qa-knowledge-document.components.add-group')
@@ -199,6 +174,11 @@ const visibleGroups = computed(() => {
 const drag = ref(null)
 const dragPreview = ref(null)
 const dropTarget = ref(null)
+let holdTimer
+let dragListeners
+watch([canDrag, storageKey], clearDrag)
+onBeforeUnmount(clearDrag)
+
 function rowClass(group) {
   const id = Number(group.id)
   return {
@@ -221,21 +201,60 @@ function menuAction(key, group) {
   emit('action', { key, record: group })
 }
 function startDrag(event, group) {
-  if (event.button !== 0 || drag.value) return
-  const rect = event.currentTarget.closest('.group-row').getBoundingClientRect()
-  event.currentTarget.setPointerCapture(event.pointerId)
-  drag.value = { id: Number(group.id), pointerId: event.pointerId, group, rect, x: event.clientX, y: event.clientY }
+  const id = Number(group.id)
+  if (!canDrag.value || !(id > 0) || event.button !== 0 || !event.isPrimary || drag.value || event.target.closest('.group-icon')) return
+
+  const row = event.currentTarget
+  const pointerId = event.pointerId
+  drag.value = { id, pointerId, group, x: event.clientX, y: event.clientY }
+  dragListeners = new AbortController()
+  const listeners = { signal: dragListeners.signal }
+  document.addEventListener('pointermove', updateDrag, listeners)
+  document.addEventListener('pointerup', finishDrag, listeners)
+  document.addEventListener('pointercancel', cancelPointerDrag, listeners)
+  row.addEventListener('lostpointercapture', cancelPointerDrag, listeners)
+  document.addEventListener('keydown', cancelOnEscape, listeners)
+  window.addEventListener('blur', clearDrag, listeners)
+  if (event.pointerType === 'touch') {
+    row.addEventListener('touchmove', preventDragScroll, { ...listeners, passive: false })
+  }
+
+  holdTimer = setTimeout(() => {
+    if (!row.isConnected) return clearDrag()
+    // Capturing on the row once armed preserves normal clicks and keeps the drop from clicking a button.
+    row.setPointerCapture(pointerId)
+    const rect = row.getBoundingClientRect()
+    drag.value.rect = rect
+    showDragPreview(rect)
+    document.body.classList.add('library-group-tree-dragging')
+  }, 250)
+}
+function preventDragScroll(event) {
+  if (dragPreview.value && event.cancelable) event.preventDefault()
+}
+function cancelPointerDrag(event) {
+  if (event.type === 'lostpointercapture' && event.target !== event.currentTarget) return
+  if (drag.value?.pointerId === event.pointerId) clearDrag()
+}
+function cancelOnEscape(event) {
+  if (event.key === 'Escape') clearDrag()
+}
+function showDragPreview(rect, x = 0, y = 0) {
+  dragPreview.value = {
+    inlineSize: `${rect.width}px`,
+    transform: `translate3d(${rect.left + x}px, ${rect.top + y}px, 0)`
+  }
 }
 function updateDrag(event) {
   const current = drag.value
   if (current?.pointerId !== event.pointerId) return
   const x = event.clientX - current.x
   const y = event.clientY - current.y
-  if (!dragPreview.value && Math.hypot(x, y) < 4) return
-  dragPreview.value = {
-    inlineSize: `${current.rect.width}px`,
-    transform: `translate3d(${current.rect.left + x}px, ${current.rect.top + y}px, 0)`
+  if (!current.rect) {
+    if (Math.hypot(x, y) >= 6) clearDrag()
+    return
   }
+  showDragPreview(current.rect, x, y)
   const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-group-id]')
   const target = row && tree.value.contains(row)
     ? props.groups.find(group => Number(group.id) === Number(row.dataset.groupId))
@@ -264,6 +283,10 @@ function updateDrag(event) {
   dropTarget.value = { id: current.id, target_id: targetId, position }
 }
 function clearDrag() {
+  clearTimeout(holdTimer)
+  dragListeners?.abort()
+  dragListeners = null
+  if (dragPreview.value) document.body.classList.remove('library-group-tree-dragging')
   dragPreview.value = null
   drag.value = null
   dropTarget.value = null
@@ -281,21 +304,9 @@ function finishDrag(event) {
 
 <style lang="less" scoped>
 .group-list, .child-list { list-style: none; padding: 0; margin: 0; }
-.group-list > li, .child-list > li { margin-block-end: 2px; }
+.group-list > li, .child-list > li { margin-block-end: 4px; }
 .group-order-move { transition: transform 200ms ease; }
-.child-list {
-  position: relative;
-  padding-inline-start: clamp(24px, calc(100% - 124px), 32px);
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset-block: 0 4px;
-    inset-inline-start: 12px;
-    border-inline-start: 1px solid #d9d9d9;
-    pointer-events: none;
-  }
-}
+.child-list { padding-inline-start: 40px; } // 子级名称比一级名称右移 24px
 .group-row {
   position: relative;
   display: flex;
@@ -303,6 +314,8 @@ function finishDrag(event) {
   min-block-size: 32px;
   border-radius: 6px;
   color: #595959;
+  -webkit-user-select: none;
+  user-select: none;
   transition: opacity 200ms ease;
   &:hover, &:focus-within { background: #f5f5f5; }
   &.active { color: #0b62d6; background: #e7f0ff; }
@@ -319,6 +332,7 @@ function finishDrag(event) {
   &.drop-before::before { inset-block-start: 0; }
   &.drop-after::after { inset-block-end: 0; }
 }
+.group-list > li > .group-row:not(.active) { color: #262626; }
 .group-drag-preview {
   position: fixed;
   top: 0;
@@ -326,7 +340,6 @@ function finishDrag(event) {
   z-index: 1100;
   display: flex;
   align-items: center;
-  gap: 6px;
   min-block-size: 32px;
   padding-inline: 8px;
   border-radius: 6px;
@@ -336,7 +349,7 @@ function finishDrag(event) {
   font-size: 14px;
   pointer-events: none;
 }
-.group-select, .group-icon, .example-button {
+.group-select, .group-icon {
   color: inherit;
   border: 0;
   background: transparent;
@@ -344,11 +357,15 @@ function finishDrag(event) {
   &:focus-visible { outline: 2px solid #146ef5; outline-offset: -2px; border-radius: 4px; }
 }
 .group-icon, .expand-space {
-  flex: 0 0 24px;
+  flex: 0 0 16px;
   min-block-size: 24px;
   padding: 0;
 }
-.group-icon .expanded { transform: rotate(90deg); }
+.group-icon { display: grid; place-items: center; }
+.group-arrow {
+  transform: rotate(-90deg);
+  &.expanded { transform: rotate(0); }
+}
 .group-select {
   display: flex;
   align-items: center;
@@ -360,26 +377,20 @@ function finishDrag(event) {
   text-align: start;
 }
 .group-name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.group-count { font-size: 12px; font-variant-numeric: tabular-nums; }
-.group-drag, .drag-space { flex: 0 0 20px; }
-.group-drag {
-  justify-content: center;
-  align-items: center;
+.group-count { flex: 0 0 auto; min-inline-size: 24px; padding-inline-end: 8px; font-size: 12px; color: currentColor; opacity: .45; text-align: end; font-variant-numeric: tabular-nums; }
+.group-actions {
   display: flex;
-  min-block-size: 24px;
-  cursor: grab;
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
-  &:active { cursor: grabbing; }
+  align-items: center;
+  flex: 0 0 auto;
+  opacity: 0;
+  transition: opacity 150ms ease;
 }
-.group-more, .group-drag { opacity: 0; }
-.group-row:hover, .group-row:focus-within {
-  .group-more, .group-drag { opacity: 1; }
+.group-row:hover .group-actions, .group-row:focus-within .group-actions { opacity: 1; }
+:global(.library-group-tree-dragging), :global(.library-group-tree-dragging *) {
+  cursor: grabbing !important;
 }
-.example-button { min-block-size: 32px; color: #0b62d6; }
 @media (hover: none) {
-  .group-more, .group-drag { opacity: 1; }
+  .group-actions { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .group-order-move, .group-row { transition: none; }

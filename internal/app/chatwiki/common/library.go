@@ -33,31 +33,22 @@ func EmbeddingNewVector(libraryId, adminUserId int) {
 		list, _, err := m.Order(`id desc`).Paginate(page, size)
 		if err != nil {
 			logs.Error(err.Error())
-			return
+			break
 		}
 		if len(list) == 0 {
 			break
 		}
 		var ids, fileIds = []string{}, []string{}
 		for _, item := range list {
-			vectorData[item[`file_id`]] = append(vectorData[item[`file_id`]], cast.ToInt(item[`id`]))
 			ids = append(ids, item[`id`])
 			fileIds = append(fileIds, item[`file_id`])
 		}
-		// finished
-		_, err = msql.Model(`chat_ai_library_file`, define.Postgres).Where(`id`, `in`, strings.Join(fileIds, `,`)).Update(msql.Datas{
-			`status`:      define.FileStatusLearning,
-			`update_time`: tool.Time2Int(),
-		})
-		if err != nil {
-			logs.Error(err.Error())
-			return
+		if err := markVectorRebuildPending(fileIds, ids); err != nil {
+			logs.Error("prepare vector rebuild for library %d page %d: %v", libraryId, page, err)
+			break
 		}
-		if _, err = m.Where(`id`, `in`, strings.Join(ids, `,`)).Update(msql.Datas{
-			`status`:      define.VectorStatusInitial,
-			`update_time`: tool.Time2Int(),
-		}); err != nil {
-			logs.Error(err.Error())
+		for _, item := range list {
+			vectorData[item[`file_id`]] = append(vectorData[item[`file_id`]], cast.ToInt(item[`id`]))
 		}
 		page++
 	}
@@ -72,65 +63,94 @@ func EmbeddingNewVector(libraryId, adminUserId int) {
 	}
 }
 
+func markVectorRebuildPending(fileIDs, indexIDs []string) error {
+	m := msql.Model(`chat_ai_library_file`, define.Postgres)
+	if err := m.Begin(); err != nil {
+		return err
+	}
+	defer func() { _ = m.Rollback() }()
+
+	now := tool.Time2Int()
+	if _, err := m.Where(`id`, `in`, strings.Join(fileIDs, `,`)).Update(msql.Datas{
+		`status`:      define.FileStatusLearning,
+		`update_time`: now,
+	}); err != nil {
+		return err
+	}
+	if _, err := m.Table(`chat_ai_library_file_data_index`).Where(`id`, `in`, strings.Join(indexIDs, `,`)).Update(msql.Datas{
+		`status`:      define.VectorStatusInitial,
+		`update_time`: now,
+	}); err != nil {
+		return err
+	}
+	return m.Commit()
+}
+
 func EmbeddingNewQAVector(libraryId, adminUserId, qaIndexType int) {
-	//async task:convert vector
-	var (
-		vectorData = make(map[string][]int)
-		m          = msql.Model(`chat_ai_library_file_data_index`, define.Postgres)
-	)
-	answerIds, err := m.Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Where(`library_id`, cast.ToString(libraryId)).
-		Where(`type`, `in`, cast.ToString(define.VectorTypeAnswer)).
-		ColumnArr(`id`)
-	if err != nil {
-		logs.Error(err.Error())
-		return
+	if qaIndexType != define.QAIndexTypeQuestion {
+		qaIndexType = define.QAIndexTypeQuestionAndAnswer
 	}
-	if len(answerIds) > 0 {
-		m.Where(`admin_user_id`, cast.ToString(adminUserId)).
-			Where(`library_id`, cast.ToString(libraryId)).
-			Where(`id`, `in`, strings.Join(answerIds, `,`)).
-			Delete()
+	var lastID int64
+	for {
+		nextID, err := rebuildQAIndexBatch(libraryId, adminUserId, qaIndexType, lastID)
+		if err != nil {
+			logs.Error("rebuild QA indexes for library %d after paragraph %d: %v", libraryId, lastID, err)
+			return
+		}
+		if nextID == lastID {
+			return
+		}
+		lastID = nextID
 	}
-	if qaIndexType == define.QAIndexTypeQuestionAndAnswer {
-		if len(answerIds) <= 0 {
-			// Insert
-			page := 1
-			size := 200
-			for {
-				m := msql.Model(`chat_ai_library_file_data`, define.Postgres).Where(`admin_user_id`, cast.ToString(adminUserId)).
-					Where(`library_id`, cast.ToString(libraryId)).
-					Field(`id,file_id,answer`)
-				list, _, err := m.Order(`id desc`).Paginate(page, size)
-				if err != nil {
-					logs.Error(err.Error())
-					return
-				}
-				if len(list) == 0 {
-					break
-				}
-				for _, item := range list {
-					vectorID, err := SaveVector(int64(adminUserId), cast.ToInt64(libraryId), 0, cast.ToInt64(item[`id`]), cast.ToString(define.VectorTypeAnswer), item[`answer`])
-					if err != nil {
-						logs.Error(err.Error())
-						return
-					}
-					vectorData[item[`file_id`]] = append(vectorData[item[`file_id`]], cast.ToInt(vectorID))
-				}
-				page++
+}
+
+func rebuildQAIndexBatch(libraryID, adminID, mode int, lastID int64) (int64, error) {
+	m := msql.Model("chat_ai_library", define.Postgres)
+	if err := m.Begin(); err != nil {
+		return lastID, err
+	}
+	defer func() { _ = m.Rollback() }()
+
+	currentMode, err := LockQAIndexMode(m, adminID, cast.ToString(libraryID))
+	if err != nil || currentMode != mode {
+		return lastID, err
+	}
+	items, err := m.Table("chat_ai_library_file_data").
+		WhereRaw("id IN (SELECT id FROM chat_ai_library_file_data WHERE admin_user_id=$1 AND library_id=$2 AND delete_time=0 AND type IN ($3,$4) AND id>$5 ORDER BY id LIMIT 200 FOR UPDATE)",
+			adminID, libraryID, define.ParagraphTypeDocQA, define.ParagraphTypeExcelQA, lastID).
+		Field("id,file_id,question,answer,similar_questions").Order("id").Select()
+	if err != nil || len(items) == 0 {
+		return lastID, err
+	}
+
+	jobs := make(map[int64][]int64)
+	for _, row := range items {
+		item := define.DocSplitItem{Question: row["question"], Answer: row["answer"]}
+		_ = tool.JsonDecode(row["similar_questions"], &item.SimilarQuestionList)
+		fileID, dataID := cast.ToInt64(row["file_id"]), cast.ToInt64(row["id"])
+		ids, err := SaveQAIndexes(m, int64(adminID), int64(libraryID), fileID, dataID, mode, item)
+		if err != nil {
+			return lastID, err
+		}
+		jobs[fileID] = append(jobs[fileID], ids...)
+		lastID = dataID
+	}
+	if err = m.Commit(); err != nil {
+		return lastID, err
+	}
+	lib_redis.DelCacheData(define.Redis, &LibraryCacheBuildHandler{LibraryId: libraryID})
+	for fileID, ids := range jobs {
+		for _, id := range ids {
+			message, err := tool.JsonEncode(map[string]any{"id": id, "file_id": fileID, "qa_index_type": mode})
+			if err == nil {
+				err = AddJobs(define.ConvertVectorTopic, message)
 			}
-			for fileId, ids := range vectorData {
-				for _, id := range ids {
-					if message, err := tool.JsonEncode(map[string]any{`id`: id, `file_id`: fileId}); err != nil {
-						logs.Error(err.Error())
-					} else if err := AddJobs(define.ConvertVectorTopic, message); err != nil {
-						logs.Error(err.Error())
-					}
-				}
+			if err != nil {
+				logs.Error("enqueue QA index %d for file %d: %v", id, fileID, err)
 			}
 		}
 	}
-
+	return lastID, nil
 }
 
 func AddFileDataIndex(libraryId, adminUserId int) error {

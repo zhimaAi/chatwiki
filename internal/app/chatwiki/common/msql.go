@@ -496,7 +496,7 @@ func GetMatchLibraryParagraphList(ctx context.Context, lang string, openid, appT
 	if len(libraryIds) == 0 {
 		return result, libUseTime, nil
 	}
-	fetchSize := 4 * size
+	fetchSize := 10 * size
 	var vectorList, searchList []msql.Params
 	adminUserId := cast.ToInt(robot[`admin_user_id`])
 
@@ -555,7 +555,7 @@ func GetMatchLibraryParagraphList(ctx context.Context, lang string, openid, appT
 		list = rerankList
 	}
 
-	// Due to question optimization and 4x recall, need to truncate
+	// Return only the requested number of results after ranking.
 	if len(list) > size {
 		list = list[:size]
 	}

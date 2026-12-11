@@ -12,7 +12,9 @@ import {
 } from '@/api/chat'
 import { editPrompt } from '@/api/robot/index'
 import { useClawbotStore } from './clawbot'
+import { useUserStore } from './user'
 import { getUuid, getOpenid, devLog, extractVoiceInfo, removeVoiceFormat } from '@/utils/index'
+import { cacheChatVariables, chatVariableCacheKey, restoreChatVariables } from '@/utils/chat-variable-cache'
 import { useEventBus } from '@/hooks/event/useEventBus'
 import { DEFAULT_USER_AVATAR } from '@/constants/index'
 
@@ -48,6 +50,7 @@ const PROCESS_EVENT_KEYS = ['FileOperation', 'ExecuteCommand']
 export const useClawbotChatStore = defineStore('clawbotChat', () => {
   const emitter = useEventBus()
   const clawbotStore = useClawbotStore()
+  const userStore = useUserStore()
   const messageList = ref([])
   const lastPushedUserMessageUid = ref('')
 
@@ -98,6 +101,10 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
     dialogue_id: 0,
   })
   const chat_variables = ref(getDefaultChatVariables())
+  const variableCacheKey = (robotKey = robot.value.robot_key) => chatVariableCacheKey(userStore.user_id, robotKey)
+  const setVariableDefinitions = (fields) => {
+    chat_variables.value = restoreChatVariables({ ...chat_variables.value, wait_variables: fields }, variableCacheKey())
+  }
 
   // 创建对话
   const isNewChat = ref(false)
@@ -158,6 +165,7 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
       is_background: data.is_background || undefined,
       is_draft: 1,
       dialogue_id: dialogue_id.value,
+      ...(isNewChat.value ? { use_new_dialogue: 1 } : {})
     })
 
     if (requestCreateSeq !== chatCreateSeq) {
@@ -186,14 +194,14 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
         return
       }
       const chatVariable = resData.chat_variable || {}
-      chat_variables.value = {
+      chat_variables.value = restoreChatVariables({
         ...getDefaultChatVariables(),
         ...chatVariable,
         session_id: Number(chatVariable.session_id || resData.session_id || 0),
         dialogue_id: Number(chatVariable.dialogue_id || resData.dialog_id || dialogue_id.value || 0),
         fill_variables: chatVariable.fill_variables || [],
         wait_variables: chatVariable.wait_variables || [],
-      }
+      }, variableCacheKey(nextRobotKey))
     })
 
     // clawbot 对话页需要保持空态 Hero，不在初始化时注入欢迎语消息
@@ -320,7 +328,7 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
 
   // 发送消息
   const sendMessage = (data) => {
-    if (sendLock.value) {
+    if (sendLock.value || chat_variables.value.need_fill_variable) {
       return
     }
 
@@ -357,13 +365,8 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
       is_draft: 1
     }
 
-    let variables_key = `chat_prompt_variables_${robot.value.robot_key}`
-    const localVariables = localStorage.getItem(variables_key)
-    const isNewDialogue = Number(dialogue_id.value || 0) === 0
-
-    if (isNewDialogue && localVariables) {
-      params.chat_prompt_variables = localVariables
-      localStorage.removeItem(variables_key)
+    if (chat_variables.value.variablesPending) {
+      params.chat_prompt_variables = JSON.stringify(chat_variables.value.fill_variables)
     }
 
     if (import.meta.env.DEV) {
@@ -461,6 +464,7 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
           chat_variables.value.fill_variables = data.fill_variables || []
           chat_variables.value.session_id = data.session_id
           chat_variables.value.dialogue_id = data.dialogue_id || dialogue_id.value
+          chat_variables.value.variablesPending = false
         }
       }
     }
@@ -476,25 +480,32 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
     }
   }
 
-  const handleEditVariables = (data) => {
+  const handleEditVariables = async ({ chat_prompt_variables: values }) => {
+    if (sendLock.value) return null
+    const request = chatCreateSeq
     const requestRobotKey = robot.value.robot_key
-    const requestOpenid = robot.value.openid
     const requestDialogueId = dialogue_id.value
     const requestSessionId = chat_variables.value.session_id
-    return editVariables({
-      robot_key: requestRobotKey,
-      openid: requestOpenid,
-      dialogue_id: requestDialogueId,
-      chat_prompt_variables: JSON.stringify(data.chat_prompt_variables),
-      session_id: requestSessionId
-    }).then(res => {
-      if (robot.value.robot_key !== requestRobotKey || dialogue_id.value !== requestDialogueId ||
-        chat_variables.value.session_id !== requestSessionId) return res
-      chat_variables.value.fill_variables = data.chat_prompt_variables
-      let variables_key = `chat_prompt_variables_${requestRobotKey}`
-      localStorage.removeItem(variables_key)
-      return res
-    })
+    const fields = chat_variables.value.wait_variables
+    const key = variableCacheKey(requestRobotKey)
+    const hasSession = Number(requestDialogueId) > 0 && Number(requestSessionId) > 0
+    if (hasSession) {
+      await editVariables({
+        robot_key: requestRobotKey,
+        openid: robot.value.openid,
+        dialogue_id: requestDialogueId,
+        chat_prompt_variables: JSON.stringify(values),
+        session_id: requestSessionId,
+        is_draft: 1
+      })
+    }
+    if (request !== chatCreateSeq || robot.value.robot_key !== requestRobotKey ||
+      chat_variables.value.session_id !== requestSessionId || chat_variables.value.wait_variables !== fields) return null
+    cacheChatVariables(key, fields, values)
+    chat_variables.value = {
+      ...chat_variables.value, fill_variables: values, need_fill_variable: false, variablesPending: !hasSession
+    }
+    return true
   }
 
   const getMyChatList = async () => {
@@ -718,6 +729,7 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
     getRecordList,
     getChannelList,
     chat_variables,
+    setVariableDefinitions,
     handleEditVariables
   }
 })

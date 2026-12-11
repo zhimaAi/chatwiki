@@ -193,14 +193,12 @@ import UploadFilesInput from '../../add-library/components/upload-input.vue'
 import { readLibFileExcelTitle, addLibraryFile } from '@/api/library/index'
 import { message } from 'ant-design-vue'
 import { useRoute } from 'vue-router'
-import { useLibraryStore } from '@/stores/modules/library'
 import { useI18n } from '@/hooks/web/useI18n'
 
 const QA_GROUP_MODE_FIXED = 'fixed'
 const QA_GROUP_MODE_TEMPLATE = 'template'
 
 const { t } = useI18n('views.library.library-details.components.qa-upload-modal')
-const libraryStore = useLibraryStore()
 
 const route = useRoute()
 const open = ref(false)
@@ -357,7 +355,6 @@ const handleSaveFiles = async () => {
     }
   }
   formData.append('is_qa_doc', 1)
-  formData.append('qa_index_type', libraryStore.qa_index_type)
   confirmLoading.value = true
   try {
     const res = await addLibraryFile(formData)

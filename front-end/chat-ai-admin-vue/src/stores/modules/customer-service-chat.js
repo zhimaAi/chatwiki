@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { chatWelcome, getDialogueList, getChatMessage, sendAiMessage, editVariables } from '@/api/chat'
 import { checkChatRequestPermission } from '@/api/robot'
 import { getUuid, getOpenid, extractVoiceInfo, removeVoiceFormat } from '@/utils/index'
+import { cacheChatVariables, chatVariableCacheKey, restoreChatVariables } from '@/utils/chat-variable-cache'
 import {
   safeParseJson,
   ensureProcessStepState,
@@ -13,6 +14,7 @@ import {
 import { DEFAULT_USER_AVATAR } from '@/constants'
 import { normalizeCustomerServiceQueryValue } from '@/views/customer-service/navigation'
 import { useCustomerServiceStore } from './customer-service'
+import { useUserStore } from './user'
 
 const defaultVariables = () => ({
   need_fill_variable: false,
@@ -30,6 +32,7 @@ function normalizeWelcomes(value) {
 // 客服页面私有会话状态：只读基础Store身份，不选择/创建机器人，也不使用Agent业务Store。
 export const useCustomerServiceChatStore = defineStore('customer-service-chat', () => {
   const customerServiceStore = useCustomerServiceStore()
+  const userStore = useUserStore()
   const messageList = ref([])
   const lastPushedUserMessageUid = ref('')
   const dialogue_id = ref(0)
@@ -67,6 +70,10 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
   let historyRequestSequence = 0
   let variableRequestSequence = 0
   let activeSend = null
+  const variableCacheKey = () => chatVariableCacheKey(userStore.user_id, contextRobotKey)
+  const setVariableDefinitions = (fields) => {
+    chat_variables.value = restoreChatVariables({ ...chat_variables.value, wait_variables: fields }, variableCacheKey())
+  }
 
   const robot = computed(() => {
     const info = customerServiceStore.robot || {}
@@ -226,7 +233,8 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
         name: user.name,
         is_background: 1,
         is_draft: 1,
-        dialogue_id: dialogue_id.value
+        dialogue_id: dialogue_id.value,
+        ...(isNewChat.value ? { use_new_dialogue: 1 } : {})
       })
       if (!isSessionCurrent(context, session)) return null
       const responseData = response?.data
@@ -241,14 +249,14 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
       // 快照过期只拒绝配置，不丢弃同会话的customer/变量，也不再次新建会话。
       customerServiceStore.mergeCurrentRobotInfo(robotSnapshot, robotInfo)
       const variables = responseData.chat_variable || {}
-      chat_variables.value = {
+      chat_variables.value = restoreChatVariables({
         ...defaultVariables(),
         ...variables,
         session_id: Number(variables.session_id || responseData.session_id || 0),
         dialogue_id: Number(variables.dialogue_id || responseData.dialog_id || dialogue_id.value || 0),
         fill_variables: Array.isArray(variables.fill_variables) ? variables.fill_variables : [],
         wait_variables: Array.isArray(variables.wait_variables) ? variables.wait_variables : []
-      }
+      }, variableCacheKey())
       chatStatus.value = 'ready'
       // 新建保持Hero，不插入欢迎消息。
       return response
@@ -457,9 +465,9 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
         global: data.global ?? JSON.stringify({}),
         is_draft: data.is_draft,
       }
-      const variablesKey = `chat_prompt_variables_${contextRobotKey}`
-      const cachedVariables = Number(dialogue_id.value || 0) === 0 ? localStorage.getItem(variablesKey) : null
-      if (cachedVariables) params.chat_prompt_variables = cachedVariables
+      if (chat_variables.value.variablesPending) {
+        params.chat_prompt_variables = JSON.stringify(chat_variables.value.fill_variables)
+      }
       if (import.meta.env.DEV) params.debug = 0
       const aiMessage = reactive({
         uid: getUuid(32), id: '', content: '', reasoning_content: '', msg_type: 1,
@@ -511,13 +519,11 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
               attempt.userPushed = true
             }
             acceptMessage()
-            if (cachedVariables) localStorage.removeItem(variablesKey)
             return
           }
           if (event === 'robot') {
             ensureAiMessage()
             acceptMessage()
-            if (cachedVariables) localStorage.removeItem(variablesKey)
             return
           }
           if (event === 'chat_prompt_variables') {
@@ -526,7 +532,9 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
               ...chat_variables.value,
               ...variables,
               fill_variables: variables.fill_variables || [],
-              dialogue_id: variables.dialogue_id || dialogue_id.value
+              wait_variables: variables.wait_variables || chat_variables.value.wait_variables,
+              dialogue_id: variables.dialogue_id || dialogue_id.value,
+              variablesPending: false
             }
             return
           }
@@ -571,7 +579,6 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
     }
   }
 
-  /** 首轮按机器人key缓存；历史会话提交接口，失败保留原变量及调用方表单。 */
   const handleEditVariables = async ({ chat_prompt_variables: values } = {}) => {
     if (!isContextCurrent(contextGeneration) || chatStatus.value !== 'ready' || variablesLoading.value ||
       sendLock.value || !Array.isArray(values)) return null
@@ -580,7 +587,9 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
     const requestId = ++variableRequestSequence
     const requestDialogueId = dialogue_id.value
     const requestSessionId = chat_variables.value.session_id
-    const variablesKey = `chat_prompt_variables_${contextRobotKey}`
+    const cacheKey = variableCacheKey()
+    const fields = chat_variables.value.wait_variables
+    const hasSession = Number(requestDialogueId) > 0 && Number(requestSessionId) > 0
     variablesLoading.value = true
     variablesError.value = ''
     try {
@@ -588,7 +597,7 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
       const encodedValues = JSON.stringify(values)
       const savedValues = JSON.parse(encodedValues)
       let response = true
-      if (Number(requestDialogueId || 0) > 0) {
+      if (hasSession) {
         response = await editVariables({
           robot_key: contextRobotKey,
           openid: openid.value,
@@ -598,10 +607,11 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
         })
       }
       if (!isSessionCurrent(context, session) || requestId !== variableRequestSequence ||
-        chat_variables.value.session_id !== requestSessionId) return null
-      if (Number(requestDialogueId || 0) > 0) localStorage.removeItem(variablesKey)
-      else localStorage.setItem(variablesKey, encodedValues)
-      chat_variables.value = { ...chat_variables.value, fill_variables: savedValues, need_fill_variable: false }
+        chat_variables.value.session_id !== requestSessionId || chat_variables.value.wait_variables !== fields) return null
+      cacheChatVariables(cacheKey, fields, savedValues)
+      chat_variables.value = {
+        ...chat_variables.value, fill_variables: savedValues, need_fill_variable: false, variablesPending: !hasSession
+      }
       return response
     } catch {
       if (isSessionCurrent(context, session) && requestId === variableRequestSequence) variablesError.value = 'error_variables'
@@ -618,6 +628,6 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
     myChatList, myChatListLoading, myChatListLoadCompleted, myChatListHasMore, myChatListError,
     chatMessageLoading, chatMessageLoadCompleted, chatMessageError, variablesLoading, variablesError,
     initialize, createChat, openChat, getMyChatList, onGetChatMessage,
-    sendMessage, stopMessage, handleEditVariables, $reset
+    sendMessage, stopMessage, setVariableDefinitions, handleEditVariables, $reset
   }
 })

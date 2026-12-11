@@ -4,7 +4,8 @@
     v-model:open="open"
     :title="null"
     :footer="null"
-    :closable="isEdit"
+    :closable="isEdit && !saving"
+    :keyboard="isEdit && !saving"
     :maskClosable="false"
     :width="560"
   >
@@ -56,7 +57,7 @@
     </div>
     <div class="from-footer">
       <div class="btn-box">
-        <a-button @click="handleSave" block type="primary">{{ t('btn_submit') }}</a-button>
+        <a-button @click="handleSave" :loading="saving" block type="primary">{{ t('btn_submit') }}</a-button>
       </div>
     </div>
   </a-modal>
@@ -66,6 +67,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useClawbotChatStore } from '@/stores/modules/clawbot-chat'
 import { useI18n } from '@/hooks/web/useI18n'
+import { safeParseJson } from '@/utils/agent-process'
 
 const { t } = useI18n('views.robot.robot-test.components.variable-modal.index')
 const props = defineProps({
@@ -78,12 +80,13 @@ const chatStore = useClawbotChatStore()
 const chatVariables = computed(() => chatStore.chat_variables || {})
 const waitVariables = computed(() => (chatVariables.value.wait_variables || []).map((item) => ({
   ...item,
-  options: item.options ? JSON.parse(item.options) : []
+  options: safeParseJson(item.options, [])
 })))
 const fillVariables = computed(() => chatVariables.value.fill_variables || [])
 const needFillVariable = computed(() => chatVariables.value.need_fill_variable || false)
 const isEdit = ref(false)
 const open = ref(false)
+const saving = ref(false)
 const formRef = ref(null)
 const formState = reactive({})
 
@@ -98,7 +101,7 @@ const fillForm = (list, valueKey) => {
     if (item.variable_type === 'checkbox_switch') {
       formState[item.variable_key] = value == 1
     } else {
-      formState[item.variable_key] = value || ''
+      formState[item.variable_key] = value ?? ''
     }
   })
 }
@@ -117,7 +120,10 @@ watch(() => props.robotKey, () => {
   clearForm()
 })
 
-watch(waitVariables, (list) => fillForm(list, 'default_value'), { immediate: true })
+watch(waitVariables, (list) => {
+  if (isEdit.value && fillVariables.value.length) fillForm(fillVariables.value, 'value')
+  else fillForm(list, 'default_value')
+}, { immediate: true })
 watch(needFillVariable, (needed) => {
   if (needed) {
     isEdit.value = false
@@ -126,32 +132,25 @@ watch(needFillVariable, (needed) => {
 }, { immediate: true })
 
 const handleSave = async () => {
+  if (saving.value) return
+  const robotKey = props.robotKey
+  const variables = chatVariables.value
+  saving.value = true
   try {
     await formRef.value.validate()
-    const robotKey = props.robotKey
-    const dialogueId = Number(chatStore.dialogue_id || 0)
-    const sessionId = chatStore.chat_variables.session_id
-    if (!robotKey || chatStore.robot.robot_key !== robotKey) return
+    if (!robotKey || props.robotKey !== robotKey || chatStore.robot.robot_key !== robotKey ||
+      chatVariables.value !== variables || !open.value) return
     const chatPromptVariables = waitVariables.value.map((item) => ({
       ...item,
       value: item.variable_type === 'checkbox_switch'
         ? (formState[item.variable_key] ? 1 : 0)
         : formState[item.variable_key]
     }))
-    const variablesKey = `chat_prompt_variables_${robotKey}`
-    if (dialogueId > 0) {
-      await chatStore.handleEditVariables({ chat_prompt_variables: chatPromptVariables })
-      if (props.robotKey !== robotKey || chatStore.robot.robot_key !== robotKey ||
-        Number(chatStore.dialogue_id || 0) !== dialogueId || chatStore.chat_variables.session_id !== sessionId) return
-      localStorage.removeItem(variablesKey)
-    } else {
-      localStorage.setItem(variablesKey, JSON.stringify(chatPromptVariables))
-      chatStore.chat_variables.fill_variables = chatPromptVariables
-    }
-    chatStore.chat_variables.need_fill_variable = false
-    open.value = false
+    if (await chatStore.handleEditVariables({ chat_prompt_variables: chatPromptVariables })) open.value = false
   } catch {
     // Keep the form open when validation or saving fails.
+  } finally {
+    saving.value = false
   }
 }
 

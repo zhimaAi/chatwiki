@@ -186,8 +186,15 @@ func ConvertVector(msg string, _ ...string) error {
 		logs.Error(`no data:%s`, msg)
 		return nil
 	}
-	//start convert
-	library, _ := common.GetLibraryInfo(cast.ToInt(info[`library_id`]), cast.ToInt(info[`admin_user_id`]))
+	library, libraryErr := common.GetLibraryInfo(cast.ToInt(info[`library_id`]), cast.ToInt(info[`admin_user_id`]))
+	if qaIndexType, ok := data[`qa_index_type`]; ok {
+		if libraryErr != nil {
+			return fmt.Errorf("load library for QA vector index %d: %w", id, libraryErr)
+		}
+		if len(library) == 0 || common.NormalizeQAIndexMode(cast.ToInt(qaIndexType)) != common.NormalizeQAIndexMode(cast.ToInt(library[`qa_index_type`])) {
+			return nil
+		}
+	}
 	skipUseModel := cast.ToInt(library[`type`]) == define.OpenLibraryType && cast.ToInt(library[`use_model_switch`]) != define.SwitchOn
 	if skipUseModel {
 		return nil

@@ -245,9 +245,7 @@ const loadChatVariables = async () => {
       const list = res.data || []
       chatVariables.value = list
       if (chatStore.robot.robot_key === robotKey) {
-        const fillVariables = chatStore.chat_variables.fill_variables || []
-        chatStore.chat_variables.wait_variables = list
-        chatStore.chat_variables.need_fill_variable = list.length > 0 && fillVariables.length === 0
+        chatStore.setVariableDefinitions(list)
       }
     }
   } catch {

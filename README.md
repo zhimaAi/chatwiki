@@ -161,6 +161,13 @@ Feel free to contact us for help or to provide suggestions to improve ChatWiki. 
 ---
 For the complete changelog, please click 👉️👉️[UpdateLog.md](./UpdateLog.md)
 
+**2026/12/11**
+
+1.Cached conversation variable settings to keep the dialog from reopening repeatedly<br/>
+2.[STD] Added a solutions overview to the product experience section on the official website<br/>
+3.Improved index generation and rebuilding for both Q&A knowledge base modes: indexing questions only and indexing questions and answers together<br/>
+4.Refined knowledge base group display and sorting<br/>
+
 **2026/12/04**
 
 1.Generic error messages now include error codes so the backend can look up the underlying issue<br/>
@@ -184,21 +191,6 @@ characters that need escaping<br/>
 5.Added a multimodal filter switch to the chatbot knowledge base only mode<br/>
 6.Added a system-level prompt injection guard to Agent bots<br/>
 7.Added a script for setting ACL permissions on the runtime directory<br/>
-
-**2026/11/20**
-
-1.Kept left sidebar menu positions consistent when switching apps<br/>
-2.Apps in the upper-left corner of the new UI now appear in a fixed order<br/>
-3.Added drafts for chatbots. Edits take effect after publishing<br/>
-4.Workflow HTTP request nodes now require URLs with domain names that resolve to public IP addresses<br/>
-5.Fixed an API security issue in the custom domain deployment service<br/>
-6.AI prompt optimization now uses a fixed maximum of 30,720 tokens<br/>
-7.Chat window settings on the conversation page now reflect the latest draft<br/>
-8.Added a data export dialog to guide users when exporting chatbots as `.csl` files<br/>
-9.Analytics now supports exporting all statistics<br/>
-10.Improved loading performance for the new WebApp and website embeds<br/>
-11.Knowledge base import history now shows why imports failed<br/>
-12.Upgraded Nginx in the Docker image to 1.31.9<br/>
 
 ## License
 

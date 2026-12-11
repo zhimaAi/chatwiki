@@ -125,7 +125,7 @@ func GetFileDataInfo(adminUserId int, id string, fileId, pdfPageNum int, lang st
 	return list, nil
 }
 
-func SaveSplitParagraph(adminUserId, fileId int, paragraph msql.Params, list define.DocSplitItems) (define.DocSplitItems, error) {
+func SaveSplitParagraph(tx *msql.Builder, adminUserId, fileId int, paragraph msql.Params, list define.DocSplitItems) (define.DocSplitItems, error) {
 	if len(paragraph) == 0 { // PDF single page re-segmentation, compatibility handling
 		fatherChunkParagraphNumber, number, sqlErr := GetAddParagraphNumbers(int64(fileId))
 		if sqlErr != nil {
@@ -138,7 +138,13 @@ func SaveSplitParagraph(adminUserId, fileId int, paragraph msql.Params, list def
 		}
 		return list, nil
 	}
-	m := msql.Model(`chat_ai_library_file_data`, define.Postgres)
+	model := func(table string) *msql.Builder {
+		if tx != nil {
+			return tx.Table(table)
+		}
+		return msql.Model(table, define.Postgres)
+	}
+	m := model(`chat_ai_library_file_data`)
 	datas, err := m.Where(`admin_user_id`, cast.ToString(adminUserId)).Where(`file_id`, cast.ToString(fileId)).
 		Where(`father_chunk_paragraph_number`, paragraph[`father_chunk_paragraph_number`]).
 		Order(`page_num,father_chunk_paragraph_number,number`).Field(`id,number`).Select()
@@ -146,25 +152,27 @@ func SaveSplitParagraph(adminUserId, fileId int, paragraph msql.Params, list def
 		logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())
 		return list, err
 	}
-	indexModel := msql.Model(`chat_ai_library_file_data_index`, define.Postgres)
 	var number int // Number variable
 	for _, item := range datas {
+		m := model(`chat_ai_library_file_data`)
 		if item[`id`] == paragraph[`id`] { // Re-segmented paragraph
 			// Delete paragraph and paragraph index
 			_, err = m.Where(`id`, item[`id`]).Delete()
 			if err != nil {
 				logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())
+				if tx != nil {
+					return list, err
+				}
 			}
+			indexModel := model(`chat_ai_library_file_data_index`)
 			_, err = indexModel.Where(`data_id`, item[`id`]).Delete()
 			if err != nil {
 				logs.Error(`sql:%s,err:%s`, indexModel.GetLastSql(), err.Error())
+				if tx != nil {
+					return list, err
+				}
 			}
-			dataId := cast.ToInt(item[`id`])
-			if err = ClearAdminMiniCardRelationsByTargetIds(adminUserId, AdminMiniCardTargetLibraryParagraph, []int{dataId}); err != nil {
-				logs.Error(err.Error())
-				return list, err
-			}
-			if err = ClearAdminMiniCardRelationsByTargetIds(adminUserId, AdminMiniCardTargetLibraryQA, []int{dataId}); err != nil {
+			if err = clearLibFileSplitMiniCardRelations(model(TableAdminMiniCardRelation), adminUserId, []string{item[`id`]}); err != nil {
 				logs.Error(err.Error())
 				return list, err
 			}
@@ -181,6 +189,9 @@ func SaveSplitParagraph(adminUserId, fileId int, paragraph msql.Params, list def
 				_, err = m.Where(`id`, item[`id`]).Update(msql.Datas{`number`: number, `update_time`: cast.ToString(tool.Time2Int())})
 				if err != nil {
 					logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())
+					if tx != nil {
+						return list, err
+					}
 				}
 			}
 		}

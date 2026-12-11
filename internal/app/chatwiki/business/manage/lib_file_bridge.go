@@ -244,7 +244,6 @@ type BridgeAddLibraryFileReq struct {
 	Content                   string `form:"content"`
 	Title                     string `form:"title"`
 	IsQaDoc                   string `form:"is_qa_doc"`
-	QaIndexType               string `form:"qa_index_type"`
 	DocAutoRenewFrequency     string `form:"doc_auto_renew_frequency"`
 	DocAutoRenewMinute        string `form:"doc_auto_renew_minute"`
 	AnswerLable               string `form:"answer_lable"`
