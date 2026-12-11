@@ -269,6 +269,7 @@ func SaveCategoryParagraph(c *gin.Context) {
 	}
 
 	m := msql.Model(`chat_ai_library_file_data`, define.Postgres)
+	var fileID int64
 	if id > 0 {
 		data, err := m.Where(`id`, cast.ToString(id)).Where(`admin_user_id`, cast.ToString(userId)).Find()
 		if err != nil {
@@ -279,6 +280,9 @@ func SaveCategoryParagraph(c *gin.Context) {
 		if len(data) == 0 {
 			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
 			return
+		}
+		if miniCardTargetType == common.AdminMiniCardTargetLibraryQA {
+			fileID = cast.ToInt64(data[`file_id`])
 		}
 	}
 
@@ -315,13 +319,27 @@ func SaveCategoryParagraph(c *gin.Context) {
 			return
 		}
 	}
-	jsonImages, err := common.CheckLibraryImage(images)
+	jsonImages, err := common.CheckLibraryImage(images, 0)
 	if err != nil {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_invalid`, `images`))))
 		return
 	}
 
-	_ = m.Begin()
+	if err = m.Begin(); err != nil {
+		logs.Error(err.Error())
+		common.FmtError(c, `sys_err`)
+		return
+	}
+	defer func() { _ = m.Rollback() }()
+	qaMode := 0
+	if cast.ToInt(library[`type`]) == define.QALibraryType {
+		qaMode, err = common.LockQAIndexMode(m, userId, cast.ToString(libraryId))
+		if err != nil || qaMode == 0 {
+			common.FmtError(c, `sys_err`)
+			return
+		}
+		m.Table(`chat_ai_library_file_data`)
+	}
 	data := msql.Datas{
 		`admin_user_id`: userId,
 		`library_id`:    libraryId,
@@ -331,13 +349,18 @@ func SaveCategoryParagraph(c *gin.Context) {
 		`update_time`:   tool.Time2Int(),
 	}
 	var vectorIds []int64
-	if cast.ToInt(library[`type`]) == define.QALibraryType {
+	if qaMode != 0 {
 		data[`word_total`] = utf8.RuneCountInString(question + answer)
 		data[`question`] = question
 		data[`similar_questions`] = similarQuestions
 		data[`answer`] = answer
 		if id > 0 {
-			_, err = m.Where(`id`, cast.ToString(id)).Update(data)
+			var updated int64
+			updated, err = m.Where(`id`, cast.ToString(id)).Where(`delete_time`, `0`).Update(data)
+			if err == nil && updated == 0 {
+				common.FmtError(c, `no_data`)
+				return
+			}
 		} else {
 			data[`type`] = define.ParagraphTypeDocQA
 			data[`create_time`] = data[`update_time`]
@@ -349,23 +372,17 @@ func SaveCategoryParagraph(c *gin.Context) {
 			_ = m.Rollback()
 			return
 		}
-		vectorID, err := common.SaveVector(int64(userId), cast.ToInt64(libraryId), 0, id, cast.ToString(define.VectorTypeQuestion), question)
+		var similarQuestionList []string
+		_ = tool.JsonDecode(similarQuestions, &similarQuestionList)
+		vectorIds, err = common.SaveQAIndexes(m, int64(userId), int64(libraryId), fileID, id, qaMode, define.DocSplitItem{
+			Question: question, Answer: answer, SimilarQuestionList: similarQuestionList,
+		})
 		if err != nil {
 			logs.Error(err.Error())
 			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
 			_ = m.Rollback()
 			return
 		}
-		vectorIds = append(vectorIds, vectorID)
-
-		vectorID, err = common.SaveVector(int64(userId), cast.ToInt64(libraryId), 0, id, cast.ToString(define.VectorTypeAnswer), question)
-		if err != nil {
-			logs.Error(err.Error())
-			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-			_ = m.Rollback()
-			return
-		}
-		vectorIds = append(vectorIds, vectorID)
 	} else {
 		data[`word_total`] = utf8.RuneCountInString(content)
 		data[`content`] = content
@@ -407,7 +424,7 @@ func SaveCategoryParagraph(c *gin.Context) {
 
 	//async task:convert vector
 	for _, id := range vectorIds {
-		if message, err := tool.JsonEncode(map[string]any{`id`: id, `file_id`: 0}); err != nil {
+		if message, err := tool.JsonEncode(map[string]any{`id`: id, `file_id`: fileID}); err != nil {
 			logs.Error(err.Error())
 			continue
 		} else {
@@ -436,7 +453,6 @@ func getLibraryDefaultFile(lang string, libraryId, adminUserId int, token string
 		`doc_type`:      cast.ToString(define.DocTypeCustom),
 		`file_name`:     lib_define.DefaultCustomDocument,
 		`is_qa_doc`:     cast.ToString(define.DocTypeQa),
-		`qa_index_type`: cast.ToString(define.QAIndexTypeQuestionAndAnswer),
 	}
 	m := msql.Model(`chat_ai_library_file`, define.Postgres)
 	request := curl.Post(fmt.Sprintf(`http://127.0.0.1:%s/manage/addLibraryFile`, define.Config.WebService[`port`])).
@@ -695,7 +711,7 @@ func SaveSplitParagraph(c *gin.Context) {
 		if item.Images == nil {
 			list[i].Images = make([]string, 0) //initialize to avoid nil after JSON
 		}
-		if _, err := common.CheckLibraryImage(item.Images); err != nil {
+		if _, err := common.CheckLibraryImage(item.Images, 0); err != nil {
 			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_invalid`, `images`))))
 			return
 		}
@@ -711,16 +727,43 @@ func SaveSplitParagraph(c *gin.Context) {
 		return
 	}
 	m := msql.Model(`chat_ai_library_file_data`, define.Postgres)
-	paragraph, err := m.Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Where(`file_id`, cast.ToString(fileId)).Where(`id`, cast.ToString(id)).Find()
-	if err != nil {
+	//Database processing
+	if err = m.Begin(); err != nil {
 		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+		common.FmtError(c, `sys_err`)
 		return
 	}
-	//Database processing
-	_ = m.Begin()
-	list, err = common.SaveSplitParagraph(adminUserId, cast.ToInt(fileId), paragraph, list)
+	defer func() { _ = m.Rollback() }()
+	qaMode := 0
+	var paragraphTx *msql.Builder
+	if cast.ToInt(fileInfo[`is_qa_doc`]) == define.DocTypeQa {
+		qaMode, err = common.LockQAIndexMode(m, adminUserId, fileInfo[`library_id`])
+		if err != nil {
+			logs.Error(err.Error())
+			common.FmtError(c, `sys_err`)
+			return
+		}
+		if qaMode != 0 {
+			paragraphTx = m
+		}
+		m.Table(`chat_ai_library_file_data`)
+	}
+	paragraphQuery := m.Where(`admin_user_id`, cast.ToString(adminUserId)).
+		Where(`file_id`, cast.ToString(fileId)).Where(`id`, cast.ToString(id))
+	if paragraphTx != nil && id > 0 {
+		paragraphQuery.WhereRaw(`id = (SELECT id FROM chat_ai_library_file_data WHERE id=$1 AND admin_user_id=$2 AND file_id=$3 AND delete_time=0 FOR UPDATE)`, id, adminUserId, fileId)
+	}
+	paragraph, err := paragraphQuery.Find()
+	if err != nil {
+		logs.Error(err.Error())
+		common.FmtError(c, `sys_err`)
+		return
+	}
+	if paragraphTx != nil && id > 0 && len(paragraph) == 0 {
+		common.FmtError(c, `no_data`)
+		return
+	}
+	list, err = common.SaveSplitParagraph(paragraphTx, adminUserId, cast.ToInt(fileId), paragraph, list)
 	if err != nil {
 		logs.Error(err.Error())
 		c.String(http.StatusOK, lib_web.FmtJson(nil, err))
@@ -747,14 +790,27 @@ func SaveSplitParagraph(c *gin.Context) {
 			data[`question`] = item.Question
 			data[`answer`] = item.Answer
 			data[`similar_questions`] = similarQuestions
+			if qaMode != 0 {
+				data[`similar_questions`] = tool.JsonEncodeNoError(item.SimilarQuestionList)
+			}
 			data[`type`] = define.ParagraphTypeDocQA
 			data[`create_time`] = data[`update_time`]
-			id, err = m.Insert(data, `id`)
+			id, err = m.Table(`chat_ai_library_file_data`).Insert(data, `id`)
 			if err != nil {
 				logs.Error(err.Error())
 				c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
 				_ = m.Rollback()
 				return
+			}
+			if qaMode != 0 {
+				ids, err := common.SaveQAIndexes(m, int64(adminUserId), cast.ToInt64(fileInfo[`library_id`]), fileId, id, qaMode, item)
+				if err != nil {
+					logs.Error(err.Error())
+					common.FmtError(c, `sys_err`)
+					return
+				}
+				vectorIds = append(vectorIds, ids...)
+				continue
 			}
 			vectorID, err := common.SaveVector(int64(adminUserId), cast.ToInt64(fileInfo[`library_id`]),
 				fileId, id, cast.ToString(define.VectorTypeQuestion), item.Question)

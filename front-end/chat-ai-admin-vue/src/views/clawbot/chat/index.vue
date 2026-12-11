@@ -560,7 +560,7 @@ const openKnowledgeDetail = (item) => {
 }
 
 const onSendMessage = async () => {
-  if (sendLoading.value) {
+  if (sendLoading.value || chatStore.chat_variables.need_fill_variable) {
     return
   }
 

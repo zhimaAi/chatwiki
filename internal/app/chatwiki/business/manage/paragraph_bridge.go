@@ -465,7 +465,7 @@ func BridgeSaveParagraph(adminUserId, loginUserId int, lang string, req *BridgeS
 			return nil, -1, errors.New(i18n.Show(lang, `param_invalid`, `mini_card`))
 		}
 	}
-	jsonImages, err := common.CheckLibraryImageAndVideo(images)
+	jsonImages, err := common.CheckLibraryImageAndVideo(images, 0)
 	if err != nil {
 		return nil, -1, errors.New(i18n.Show(lang, `param_invalid`, `images`))
 	}
@@ -473,7 +473,20 @@ func BridgeSaveParagraph(adminUserId, loginUserId int, lang string, req *BridgeS
 		jsonImages = imagesJson //for special scenarios, pass through parameters directly
 	}
 
-	_ = m.Begin()
+	if err = m.Begin(); err != nil {
+		logs.Error(err.Error())
+		return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
+	}
+	defer func() { _ = m.Rollback() }()
+	qaMode := 0
+	if cast.ToInt(fileInfo[`is_qa_doc`]) == define.DocTypeQa {
+		qaMode, err = common.LockQAIndexMode(m, adminUserId, fileInfo[`library_id`])
+		if err != nil {
+			logs.Error(err.Error())
+			return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
+		}
+		m.Table(`chat_ai_library_file_data`)
+	}
 	data := msql.Datas{
 		`admin_user_id`: adminUserId,
 		`library_id`:    fileInfo[`library_id`],
@@ -492,7 +505,11 @@ func BridgeSaveParagraph(adminUserId, loginUserId int, lang string, req *BridgeS
 		data[`answer`] = answer
 		data[`similar_questions`] = similarQuestions
 		if id > 0 {
-			_, err = m.Where(`id`, cast.ToString(id)).Update(data)
+			var updated int64
+			updated, err = m.Where(`id`, cast.ToString(id)).Where(`delete_time`, `0`).Update(data)
+			if err == nil && updated == 0 {
+				return nil, -1, errors.New(i18n.Show(lang, `no_data`))
+			}
 		} else {
 			data[`type`] = define.ParagraphTypeDocQA
 			data[`create_time`] = data[`update_time`]
@@ -510,47 +527,57 @@ func BridgeSaveParagraph(adminUserId, loginUserId int, lang string, req *BridgeS
 			_ = m.Rollback()
 			return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
 		}
-		vectorID, err := common.SaveVector(int64(adminUserId), cast.ToInt64(fileInfo[`library_id`]),
-			fileId, id, cast.ToString(define.VectorTypeQuestion), question)
-		if err != nil {
-			logs.Error(err.Error())
-			_ = m.Rollback()
-			return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
-		}
-		vectorIds = append(vectorIds, vectorID)
 		similarQuestionArr := make([]string, 0)
 		tool.JsonDecode(similarQuestions, &similarQuestionArr)
-		if err = common.DeleteLibraryFileDataIndex(cast.ToString(id), cast.ToString(define.VectorTypeSimilarQuestion)); err != nil {
-			logs.Error(err.Error())
-			_ = m.Rollback()
-			return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
-		}
-		for _, similarQuestion := range similarQuestionArr {
-			vectorID, err := common.SaveVector(
-				cast.ToInt64(adminUserId),
-				cast.ToInt64(fileInfo[`library_id`]),
-				fileId,
-				id,
-				cast.ToString(define.VectorTypeSimilarQuestion),
-				strings.TrimSpace(similarQuestion),
-			)
+		if qaMode != 0 {
+			vectorIds, err = common.SaveQAIndexes(m, int64(adminUserId), cast.ToInt64(fileInfo[`library_id`]), fileId, id, qaMode, define.DocSplitItem{
+				Question: question, Answer: answer, SimilarQuestionList: similarQuestionArr,
+			})
+			if err != nil {
+				logs.Error(err.Error())
+				return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
+			}
+		} else {
+			vectorID, err := common.SaveVector(int64(adminUserId), cast.ToInt64(fileInfo[`library_id`]),
+				fileId, id, cast.ToString(define.VectorTypeQuestion), question)
 			if err != nil {
 				logs.Error(err.Error())
 				_ = m.Rollback()
 				return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
 			}
 			vectorIds = append(vectorIds, vectorID)
-		}
+			if err = common.DeleteLibraryFileDataIndex(cast.ToString(id), cast.ToString(define.VectorTypeSimilarQuestion)); err != nil {
+				logs.Error(err.Error())
+				_ = m.Rollback()
+				return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
+			}
+			for _, similarQuestion := range similarQuestionArr {
+				vectorID, err := common.SaveVector(
+					cast.ToInt64(adminUserId),
+					cast.ToInt64(fileInfo[`library_id`]),
+					fileId,
+					id,
+					cast.ToString(define.VectorTypeSimilarQuestion),
+					strings.TrimSpace(similarQuestion),
+				)
+				if err != nil {
+					logs.Error(err.Error())
+					_ = m.Rollback()
+					return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
+				}
+				vectorIds = append(vectorIds, vectorID)
+			}
 
-		if fileInfo[`type`] == cast.ToString(define.QAIndexTypeQuestionAndAnswer) {
-			vectorID, err = common.SaveVector(int64(adminUserId), cast.ToInt64(fileInfo[`library_id`]),
-				fileId, id, cast.ToString(define.VectorTypeAnswer), question)
-			if err != nil {
-				logs.Error(err.Error())
-				_ = m.Rollback()
-				return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
+			if fileInfo[`type`] == cast.ToString(define.QAIndexTypeQuestionAndAnswer) {
+				vectorID, err = common.SaveVector(int64(adminUserId), cast.ToInt64(fileInfo[`library_id`]),
+					fileId, id, cast.ToString(define.VectorTypeAnswer), question)
+				if err != nil {
+					logs.Error(err.Error())
+					_ = m.Rollback()
+					return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
+				}
+				vectorIds = append(vectorIds, vectorID)
 			}
-			vectorIds = append(vectorIds, vectorID)
 		}
 	} else {
 		data[`word_total`] = utf8.RuneCountInString(content)
@@ -634,7 +661,7 @@ func BridgeSaveParagraph(adminUserId, loginUserId int, lang string, req *BridgeS
 		}
 	}
 
-	info, err := m.Where(`id`, cast.ToString(id)).Find()
+	info, err := m.Table(`chat_ai_library_file_data`).Where(`id`, cast.ToString(id)).Find()
 	if err != nil {
 		logs.Error(err.Error())
 		return nil, -1, errors.New(i18n.Show(lang, `sys_err`))

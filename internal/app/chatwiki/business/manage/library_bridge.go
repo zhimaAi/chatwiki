@@ -691,11 +691,30 @@ func BridgeEditLibrary(c *gin.Context, adminUserId, loginUserId int, lang string
 	if len(avatar) > 0 {
 		data[`avatar`] = avatar
 	}
-	_, err = msql.Model(`chat_ai_library`, define.Postgres).Where(`id`, cast.ToString(id)).Update(data)
+	model := msql.Model(`chat_ai_library`, define.Postgres)
+	qaModeChanged := false
+	if cast.ToInt(info[`type`]) == define.QALibraryType {
+		if err = model.Begin(); err != nil {
+			logs.Error(err.Error())
+			return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
+		}
+		defer func() { _ = model.Rollback() }()
+		previousMode, err := common.LockQAIndexMode(model, cast.ToInt(info[`admin_user_id`]), cast.ToString(id))
+		if err != nil || previousMode == 0 {
+			logs.Error("read QA index mode for library %d: %v", id, err)
+			return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
+		}
+		qaModeChanged = (qaIndexType == define.QAIndexTypeQuestion) != (previousMode == define.QAIndexTypeQuestion)
+	}
+	_, err = model.Where(`id`, cast.ToString(id)).Update(data)
+	if err == nil && cast.ToInt(info[`type`]) == define.QALibraryType {
+		err = model.Commit()
+	}
 	if err != nil {
 		logs.Error(err.Error())
 		return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
 	}
+	lib_redis.DelCacheData(define.Redis, &common.LibraryCacheBuildHandler{LibraryId: id})
 	// embedding new vector
 	if cast.ToInt(info[`type`]) == define.OpenLibraryType && useModelSwitch == define.SwitchOn {
 		if cast.ToInt(info[`use_model_switch`]) != useModelSwitch || (info[`use_model`] != useModel || cast.ToInt(info[`model_config_id`]) != modelConfigId) {
@@ -707,7 +726,7 @@ func BridgeEditLibrary(c *gin.Context, adminUserId, loginUserId int, lang string
 		go common.EmbeddingNewVector(id, cast.ToInt(info[`admin_user_id`]))
 	}
 	//Switch QA index type
-	if cast.ToInt(info[`type`]) == define.QALibraryType && qaIndexType != cast.ToInt(info[`qa_index_type`]) {
+	if qaModeChanged {
 		go common.EmbeddingNewQAVector(id, cast.ToInt(info[`admin_user_id`]), qaIndexType)
 	}
 	//Update historical published content
@@ -715,8 +734,6 @@ func BridgeEditLibrary(c *gin.Context, adminUserId, loginUserId int, lang string
 		go SyncOfficialLibrary(common.GetLang(c), id)
 	}
 
-	//clear cached data
-	lib_redis.DelCacheData(define.Redis, &common.LibraryCacheBuildHandler{LibraryId: id})
 	return nil, 0, nil
 }
 

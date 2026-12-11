@@ -726,6 +726,9 @@ const handleSaveLibFileSplit = async () => {
   }
 
   delete split_params.id
+  if (library_type.value == 2) {
+    delete split_params.qa_index_type
+  }
 
   let parmas = {
     id: document_id,
@@ -744,9 +747,7 @@ const handleSaveLibFileSplit = async () => {
     }))
   }
 
-  // 非表格的也需要存储qa_index_type
-  if (split_params.is_qa_doc == 1) {
-    // 表格类型 + QA文档
+  if (split_params.is_qa_doc == 1 && library_type.value != 2) {
     parmas.qa_index_type = split_params.qa_index_type
   }
 

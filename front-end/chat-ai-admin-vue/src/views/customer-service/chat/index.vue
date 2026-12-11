@@ -382,11 +382,7 @@ const onSavePrompt = (patch) => {
 
 const onVariablesLoaded = (list) => {
   if (!robotReady.value || !promptOpen.value || chatStatus.value !== 'ready') return
-  const variables = chat_variables.value
-  chatStore.chat_variables = {
-    ...variables, wait_variables: list,
-    need_fill_variable: list.length > 0 && (variables.fill_variables || []).length === 0
-  }
+  chatStore.setVariableDefinitions(list)
 }
 const saveVariables = async (values) => {
   if (sendLock.value) {

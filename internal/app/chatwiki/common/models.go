@@ -681,6 +681,9 @@ func GetModelCallHandler(lang string, adminUserId, modelConfigId int, useModel s
 }
 
 func GetVector2000(ctx context.Context, lang string, adminUserId int, openid string, robot msql.Params, library msql.Params, file msql.Params, modelConfigId int, useModel, input string) (string, error) {
+	if strings.TrimSpace(input) == "" {
+		return "", errors.New("input empty")
+	}
 	handler, err := GetModelCallHandler(lang, adminUserId, modelConfigId, useModel, robot)
 	if err != nil {
 		return ``, err

@@ -1,4 +1,5 @@
 import { restoreAgentProcess } from '@/utils/agent-process'
+import { cacheChatVariables, restoreChatVariables } from '@/utils/chat-variable-cache'
 import { reactive, ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
@@ -27,7 +28,6 @@ export function createRobotChatSession(options = {}) {
   const isDraft = ref(false)
   let sessionVersion = 0
   let streamVersion = 0
-  let pendingVariables = null
 
   // 对话id
   const dialogue_id = ref(0)
@@ -147,6 +147,7 @@ export function createRobotChatSession(options = {}) {
       // avatar: user.avatar || DEFAULT_USER_AVATAR, // lion要求把请求的avatar 干掉
       is_background: data.is_background || undefined,
       dialogue_id: dialogue_id.value,
+      ...(options.isolatedIM && !Number(dialogue_id.value) ? { use_new_dialogue: 1 } : {}),
       ...(isDraft.value ? { is_draft: 1 } : {})
     }, options.isolatedIM ? { cancelToken: false } : {})
 
@@ -179,7 +180,7 @@ export function createRobotChatSession(options = {}) {
       const updateChatVariables = () => {
         if (currentChatRequestSeq !== chatRequestSeq) return
         const chatVariable = res.data.chat_variable || {}
-        chat_variables.value = {
+        const variables = {
           ...getDefaultChatVariables(),
           ...chatVariable,
           session_id: Number(chatVariable.session_id || res.data.session_id || 0),
@@ -187,6 +188,9 @@ export function createRobotChatSession(options = {}) {
           fill_variables: chatVariable.fill_variables || [],
           wait_variables: chatVariable.wait_variables || [],
         }
+        chat_variables.value = options.isolatedIM
+          ? restoreChatVariables(variables, options.variableCacheKey)
+          : variables
       }
       // 独立预览发送前立即检查变量，需在 createChat 返回前完成更新。
       if (options.isolatedIM) updateChatVariables()
@@ -482,15 +486,17 @@ export function createRobotChatSession(options = {}) {
       ...(isDraft.value ? { is_draft: 1 } : {})
     }
 
-    let variables_key = `chat_prompt_variables_${robot.robot_key}`
-
-    const localVariables = options.isolatedIM ? (pendingVariables && JSON.stringify(pendingVariables)) : localStorage.getItem(variables_key)
-    const isNewDialogue = Number(dialogue_id.value || 0) === 0
-
-    if (isNewDialogue && localVariables) {
-      params.chat_prompt_variables = localVariables
-      if (options.isolatedIM) pendingVariables = null
-      else localStorage.removeItem(variables_key)
+    if (options.isolatedIM) {
+      if (chat_variables.value.variablesPending) {
+        params.chat_prompt_variables = JSON.stringify(chat_variables.value.fill_variables)
+      }
+    } else {
+      const key = `chat_prompt_variables_${robot.robot_key}`
+      const localVariables = localStorage.getItem(key)
+      if (Number(dialogue_id.value || 0) === 0 && localVariables) {
+        params.chat_prompt_variables = localVariables
+        localStorage.removeItem(key)
+      }
     }
 
     if (import.meta.env.DEV) {
@@ -597,6 +603,7 @@ export function createRobotChatSession(options = {}) {
           chat_variables.value.fill_variables = data.fill_variables || []
           chat_variables.value.session_id = data.session_id
           chat_variables.value.dialogue_id = data.dialogue_id || dialogue_id.value
+          if (options.isolatedIM) chat_variables.value.variablesPending = false
         }
       }
       // 猜你想问
@@ -627,24 +634,42 @@ export function createRobotChatSession(options = {}) {
   }
 
   const setPendingVariables = (values) => {
-    if (options.isolatedIM) pendingVariables = values
-    else localStorage.setItem(`chat_prompt_variables_${robot.robot_key}`, JSON.stringify(values))
+    if (options.isolatedIM) {
+      chat_variables.value = {
+        ...chat_variables.value, fill_variables: values, variablesPending: true
+      }
+      return
+    }
+    localStorage.setItem(`chat_prompt_variables_${robot.robot_key}`, JSON.stringify(values))
   }
-  const handleEditVariables = (data) => {
+  const handleEditVariables = async ({ chat_prompt_variables: values }) => {
     const version = sessionVersion
-    return editVariables({
-      robot_key: robot.robot_key,
-      openid: robot.openid,
-      dialogue_id: dialogue_id.value,
-      chat_prompt_variables: JSON.stringify(data.chat_prompt_variables),
-      session_id: chat_variables.value.session_id
-    }).then(res=>{
-      if (version !== sessionVersion) return res
-      chat_variables.value.fill_variables = data.chat_prompt_variables
-      let variables_key = `chat_prompt_variables_${robot.robot_key}`
-      if (!options.isolatedIM) localStorage.removeItem(variables_key)
-      return res
-    })
+    const fields = chat_variables.value.wait_variables
+    const sessionId = chat_variables.value.session_id
+    const hasSession = Number(dialogue_id.value) > 0 && Number(sessionId) > 0
+    let response = true
+    if (!options.isolatedIM || hasSession) {
+      response = await editVariables({
+        robot_key: robot.robot_key,
+        openid: robot.openid,
+        dialogue_id: dialogue_id.value,
+        chat_prompt_variables: JSON.stringify(values),
+        session_id: sessionId,
+        ...(options.isolatedIM && isDraft.value ? { is_draft: 1 } : {})
+      })
+    }
+    if (version !== sessionVersion) return options.isolatedIM ? null : response
+    if (options.isolatedIM) {
+      if (chat_variables.value.wait_variables !== fields || chat_variables.value.session_id !== sessionId) return null
+      cacheChatVariables(options.variableCacheKey, fields, values)
+      chat_variables.value = {
+        ...chat_variables.value, fill_variables: values, need_fill_variable: false, variablesPending: !hasSession
+      }
+    } else {
+      chat_variables.value.fill_variables = values
+      localStorage.removeItem(`chat_prompt_variables_${robot.robot_key}`)
+    }
+    return response
   }
 
   // 获取对话记录
@@ -837,7 +862,6 @@ export function createRobotChatSession(options = {}) {
   function $reset() {
     chatRequestSeq += 1
     isDraft.value = false
-    pendingVariables = null
     sessionVersion++
     stopMessage()
     // 关闭im

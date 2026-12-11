@@ -228,6 +228,9 @@
   }
 
   .indexing-methods-box {
+    &.is-read-only .list-item {
+      cursor: default;
+    }
     .list-item {
       margin-top: 8px;
       padding: 16px;
@@ -460,10 +463,11 @@
                 </div>
               </div>
               <div class="sub-setting-item-name">{{ t('indexing_method') }}</div>
-              <div class="indexing-methods-box">
+              <div class="indexing-methods-box" :class="{ 'is-read-only': isQaLibrary }">
                 <div
                   class="list-item"
                   :class="{ active: formState.qa_index_type == 1 }"
+                  :aria-disabled="isQaLibrary"
                   @click="handleChangeQaIndexType(1)"
                 >
                   <svg-icon class="check-icon" name="check-arrow-filled"></svg-icon>
@@ -478,6 +482,7 @@
                 <div
                   class="list-item"
                   :class="{ active: formState.qa_index_type == 2 }"
+                  :aria-disabled="isQaLibrary"
                   @click="handleChangeQaIndexType(2)"
                 >
                   <svg-icon class="check-icon" name="check-arrow-filled"></svg-icon>
@@ -541,10 +546,11 @@
               </div>
 
               <div class="sub-setting-item-name">{{ t('indexing_method') }}</div>
-              <div class="indexing-methods-box">
+              <div class="indexing-methods-box" :class="{ 'is-read-only': isQaLibrary }">
                 <div
                   class="list-item"
                   :class="{ active: formState.qa_index_type == 1 }"
+                  :aria-disabled="isQaLibrary"
                   @click="handleChangeQaIndexType(1)"
                 >
                   <svg-icon class="check-icon" name="check-arrow-filled"></svg-icon>
@@ -559,6 +565,7 @@
                 <div
                   class="list-item"
                   :class="{ active: formState.qa_index_type == 2 }"
+                  :aria-disabled="isQaLibrary"
                   @click="handleChangeQaIndexType(2)"
                 >
                   <svg-icon class="check-icon" name="check-arrow-filled"></svg-icon>
@@ -1041,6 +1048,7 @@ const isHtmlOrDocx = computed(() => {
     (props.libFileInfo.file_ext == 'docx' || props.libFileInfo.file_ext == 'html')
   )
 })
+const isQaLibrary = computed(() => +props.library_type === 2)
 
 const defaultAiChunkPrumpt = t('default_ai_chunk_prompt')
 
@@ -1455,7 +1463,7 @@ const getSeparatorsOptions = () => {
 getSeparatorsOptions()
 
 const handleChangeQaIndexType = (type) => {
-  if (type == formState.qa_index_type) {
+  if (isQaLibrary.value || type == formState.qa_index_type) {
     return
   }
   formState.qa_index_type = type

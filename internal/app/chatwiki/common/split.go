@@ -419,12 +419,6 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 		return []int64{}, errors.New(i18n.Show(lang, `param_invalid`, `mini_card`))
 	}
 
-	if splitParams.IsQaDoc == define.DocTypeQa {
-		if qaIndexType != define.QAIndexTypeQuestionAndAnswer && qaIndexType != define.QAIndexTypeQuestion {
-			return []int64{}, errors.New(i18n.Show(lang, `param_invalid`, `qa_index_type`))
-		}
-	}
-
 	var qaImages []string
 	if templateGroup && len(list) == 0 {
 		return nil, errors.New(i18n.Show(lang, `doc_empty`))
@@ -442,7 +436,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 			}
 			qaImages[i] = "[]"
 			if len(item.Images) > 0 {
-				qaImages[i], err = CheckLibraryImage(item.Images)
+				qaImages[i], err = CheckLibraryImage(item.Images, 0)
 				if err != nil {
 					return nil, errors.New(i18n.Show(lang, `param_invalid`, `images`))
 				}
@@ -480,17 +474,31 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 	}
 
 	var qaGroupIDs []int64
-	if templateGroup {
-		if err = LockLibraryGroupChanges(m, userId, libraryID); err == nil {
-			qaGroupIDs, err = resolveQAImportGroupIDs(m, userId, libraryID, list, hierarchicalGroup)
+	qaMode := 0
+	if splitParams.IsQaDoc == define.DocTypeQa {
+		qaMode, err = LockQAIndexMode(m, userId, libraryID)
+		if err != nil {
+			logs.Error(err.Error())
+			return nil, errors.New(i18n.Show(lang, `sys_err`))
 		}
+		if qaMode != 0 {
+			qaIndexType = qaMode
+		} else if qaIndexType != define.QAIndexTypeQuestionAndAnswer && qaIndexType != define.QAIndexTypeQuestion {
+			return []int64{}, errors.New(i18n.Show(lang, `param_invalid`, `qa_index_type`))
+		}
+	}
+	if templateGroup {
+		if qaMode == 0 {
+			return nil, errors.New(i18n.Show(lang, `param_invalid`, `qa_group_mode`))
+		}
+		qaGroupIDs, err = resolveQAImportGroupIDs(m, userId, libraryID, list, hierarchicalGroup)
 		if err != nil {
 			logs.Error(err.Error())
 			return nil, errors.New(i18n.Show(lang, `sys_err`))
 		}
 	}
 	model := func(table string) *msql.Builder {
-		if templateGroup {
+		if qaMode != 0 {
 			return m.Table(table)
 		}
 		return msql.Model(table, define.Postgres)
@@ -603,7 +611,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 			if hierarchicalGroup {
 				data[`images`] = qaImages[i]
 			} else if len(item.Images) > 0 {
-				jsonImages, err := CheckLibraryImage(item.Images)
+				jsonImages, err := CheckLibraryImage(item.Images, 0)
 				if err != nil {
 					_ = m.Rollback()
 					return []int64{}, errors.New(i18n.Show(lang, `param_invalid`, `images`))
@@ -663,6 +671,15 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 			dataIds = append(dataIds, id)
 			if relation := getLibFileSplitPendingMiniCardRelation(miniCardIDsByListIndex, i, AdminMiniCardTargetLibraryQA, int(id)); len(relation.ids) > 0 {
 				pendingMiniCardRelations = append(pendingMiniCardRelations, relation)
+			}
+			if qaMode != 0 {
+				ids, err := SaveQAIndexes(m, cast.ToInt64(info[`admin_user_id`]), cast.ToInt64(libraryID), int64(fileId), id, qaMode, item)
+				if err != nil {
+					logs.Error(err.Error())
+					return []int64{}, errors.New(i18n.Show(lang, `sys_err`))
+				}
+				indexIds = append(indexIds, ids...)
+				continue
 			}
 			vectorID, err := saveVector(model("chat_ai_library_file_data_index"),
 				cast.ToInt64(info[`admin_user_id`]),
@@ -725,7 +742,7 @@ func SaveLibFileSplit(userId, fileId, wordTotal, qaIndexType int, splitParams de
 				aiChunkErrNum++
 			}
 			if len(item.Images) > 0 {
-				jsonImages, err := CheckLibraryImage(item.Images)
+				jsonImages, err := CheckLibraryImage(item.Images, 0)
 				if err != nil {
 					return []int64{}, errors.New(i18n.Show(lang, `param_invalid`, `images`))
 				}

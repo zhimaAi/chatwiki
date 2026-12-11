@@ -498,7 +498,7 @@ func SaveFAQFileQA(c *gin.Context) {
 		"update_time": tool.Time2Int(),
 	}
 	// Extract images from answer
-	jsonImages, err := common.CheckLibraryImage(images)
+	jsonImages, err := common.CheckLibraryImage(images, 0)
 	if err != nil {
 		common.FmtError(c, `sys_err`)
 		return

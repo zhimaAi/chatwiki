@@ -17,9 +17,7 @@
   "move_up": "上移",
   "move_down": "下移",
   "delete_group": "删除分组",
-  "add_examples": "添加示例分组",
   "delete_qa_group_content": "同时删除该分组及其子分组，分组内问答将移至「未分组」。",
   "delete_file_group_content": "同时删除该分组及其子分组，分组内文档将移至「未分组」。",
-  "group_moved": "已移动「{name}」",
-  "add_examples_success": "已添加示例分组"
+  "group_moved": "已移动「{name}」"
 }

@@ -4,6 +4,7 @@
       <template #extra>
         <a-button
           v-if="tab !== 'other'"
+          type="text"
           class="library-settings-button"
           :disabled="loading || !settingsTargetId || uploading"
           :title="tab === 'normal' && !settingsTargetId ? t('library_settings_empty_tip') : t('library_settings')"
@@ -314,7 +315,7 @@ onBeforeUnmount(() => { alive = false; sequence++ })
 </script>
 <style lang="less" scoped>
 .knowledge-page { flex: 1; display: flex; flex-direction: column; min-height: 0; margin: 8px 8px 8px 0; border-radius: 12px; overflow: hidden; background: #fff; }
-.library-settings-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; font-size: 18px; }
+.library-settings-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: 6px; color: #5a5a5a; font-size: 16px; &:hover:not(:disabled), &:focus-visible { color: #146ef5; background: #f1f6fe; } }
 .library-settings-body { height: min(70vh, 720px); min-height: 240px; overflow: hidden; }
 .knowledge-content { flex: 1; min-height: 0; overflow: auto; padding: 16px 24px; }
 .knowledge-content.fixed-document-content {

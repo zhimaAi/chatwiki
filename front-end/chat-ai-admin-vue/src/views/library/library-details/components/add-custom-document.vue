@@ -26,16 +26,15 @@
             <div class="upload-document-type-box">
               <div
                 class="type-item"
-                :class="{ active: formState.qa_index_type == item.value }"
+                :class="{ active: qaIndexType === item.value }"
                 v-for="item in qaIndexTypeList"
                 :key="item.value"
-                @click="handleChangeQaIndexType(item.value)"
               >
                 <div class="right-block">
                   <div class="title-block">
                     <svg-icon
                       :name="
-                        formState.qa_index_type == item.value ? item.iconNameActive : item.iconName
+                        qaIndexType === item.value ? item.iconNameActive : item.iconName
                       "
                     ></svg-icon>
                     <div class="title-text">{{ t(item.title) }}</div>
@@ -46,7 +45,7 @@
                   class="check-arrow"
                   name="check-arrow-filled"
                   style="font-size: 24px; color: #fff"
-                  v-if="formState.qa_index_type == item.value"
+                  v-if="qaIndexType === item.value"
                 ></svg-icon>
               </div>
             </div>
@@ -89,9 +88,9 @@ const formState = reactive({
   library_id: rotue.query.id,
   doc_type: 3,
   file_name: '',
-  is_qa_doc: 0,
-  qa_index_type: 1
+  is_qa_doc: 0
 })
+const qaIndexType = computed(() => (+props.libraryInfo?.qa_index_type === 2 ? 2 : 1))
 const qaIndexTypeList = ref([
   {
     iconName: 'file-search',
@@ -108,9 +107,6 @@ const qaIndexTypeList = ref([
     desc: 'desc_qa_index_question'
   }
 ])
-const handleChangeQaIndexType = (type) => {
-  formState.qa_index_type = type
-}
 const formRules = reactive({
   file_name: [
     {
@@ -127,7 +123,6 @@ const add = () => {
   resetFields()
   formState.file_name = ''
   formState.is_qa_doc = 0
-  formState.qa_index_type = 1
   formState.library_id = props.libraryInfo.id || rotue.query.id
   if(props.libraryInfo.type == 2){
     formState.is_qa_doc = 1
@@ -172,7 +167,6 @@ defineExpose({
   .type-item {
     position: relative;
     width: 100%;
-    cursor: pointer;
     padding: 16px;
     display: flex;
     border: 1px solid #d9d9d9;

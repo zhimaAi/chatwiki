@@ -166,7 +166,6 @@ func addLibFile(multipartForm *multipart.Form, lang string, userId, libraryId, l
 	content := strings.TrimSpace(addFileParam.Content)
 	title := strings.TrimSpace(addFileParam.Title)
 	isQaDoc := cast.ToInt(addFileParam.IsQaDoc)
-	qaIndexType := cast.ToInt(addFileParam.QaIndexType)
 	docAutoRenewFrequency := cast.ToInt(addFileParam.DocAutoRenewFrequency)
 	docAutoRenewMinute := cast.ToInt(addFileParam.DocAutoRenewMinute)
 	answerLable := strings.TrimSpace(addFileParam.AnswerLable)
@@ -208,7 +207,7 @@ func addLibFile(multipartForm *multipart.Form, lang string, userId, libraryId, l
 		libraryFiles = append(libraryFiles, &define.UploadInfo{Name: title,
 			Size: int64(len(content)), Ext: ext, Link: link})
 	case define.DocTypeCustom: // custom library
-		if len(fileName) == 0 || (isQaDoc == define.DocTypeQa && !tool.InArrayInt(qaIndexType, []int{define.QAIndexTypeQuestionAndAnswer, define.QAIndexTypeQuestion})) {
+		if len(fileName) == 0 {
 			return nil, errors.New(i18n.Show(lang, `param_lack`))
 		}
 		if (libraryType == define.GeneralLibraryType && isQaDoc == define.DocTypeQa) ||
@@ -535,8 +534,8 @@ func addLibFile(multipartForm *multipart.Form, lang string, userId, libraryId, l
 			insData[`status`] = define.FileStatusLearned
 			insData[`html_url`] = insData[`file_url`]
 			insData[`is_qa_doc`] = isQaDoc
-			if qaIndexType != 0 {
-				insData[`qa_index_type`] = qaIndexType
+			if isQaDoc == define.DocTypeQa {
+				insData[`qa_index_type`] = common.NormalizeQAIndexMode(cast.ToInt(libraryInfo[`qa_index_type`]))
 			}
 		}
 		var fileId int64
@@ -892,6 +891,9 @@ func GetLibFileInfo(c *gin.Context) {
 	}
 	info[`library_name`] = library[`library_name`]
 	info[`library_type`] = library[`type`]
+	if cast.ToInt(library[`type`]) == define.QALibraryType {
+		info[`qa_index_type`] = cast.ToString(common.NormalizeQAIndexMode(cast.ToInt(library[`qa_index_type`])))
+	}
 	info[`default_chunk_type`] = library[`chunk_type`]
 	info[`normal_chunk_default_separators_no`] = library[`normal_chunk_default_separators_no`]
 	info[`normal_chunk_default_chunk_size`] = library[`normal_chunk_default_chunk_size`]
@@ -1241,8 +1243,8 @@ func SaveLibFileSplit(c *gin.Context) {
 	}
 	fileId := cast.ToInt(c.PostForm(`id`))
 	wordTotal := cast.ToInt(c.PostForm(`word_total`))
-	splitParams, list := define.SplitParams{}, make(define.DocSplitItems, 0)
-	qaIndexType := cast.ToInt(c.PostForm(`qa_index_type`))
+	var splitParams define.SplitParams
+	list := make(define.DocSplitItems, 0)
 	pdfPageNum := cast.ToInt(c.PostForm(`pdf_page_num`))
 	if pdfPageNum < 0 {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
@@ -1253,33 +1255,53 @@ func SaveLibFileSplit(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_invalid`, `split_params`))))
 		return
 	}
+	splitParams.QaIndexType = 0
 	if err := common.ValidateReasoningEffort(common.GetLang(c), splitParams.AiChunkReasoningEffort, `ai_chunk_reasoning_effort`); err != nil {
 		common.FmtError(c, `param_invalid`, `ai_chunk_reasoning_effort`)
 		return
 	}
-	if splitParams.IsQaDoc == define.DocTypeQa && pdfPageNum == 0 {
+	var qaIndexType int
+	if splitParams.IsQaDoc == define.DocTypeQa {
 		info, err := common.GetLibFileInfo(fileId, userId)
-		group, decodeErr := common.QAImportGroupForFile(info)
-		if err != nil || decodeErr != nil {
+		if err != nil {
 			common.FmtError(c, "sys_err")
 			return
 		}
-		if group != (define.QAImportGroup{}) {
-			splitParams.QAImportGroup = group
-			splitParams.ChunkType = define.ChunkTypeNormal
-			splitParams.QaIndexType = qaIndexType
-			if splitParams.ChunkAsync {
-				if err := common.StartQAGroupImport(userId, fileId, splitParams, common.GetLang(c)); err != nil {
-					common.FmtBridgeResponse(c, nil, -1, err)
+		library, err := common.GetLibraryInfo(cast.ToInt(info[`library_id`]), userId)
+		if err != nil {
+			common.FmtError(c, "sys_err")
+			return
+		}
+		if len(info) == 0 || len(library) == 0 {
+			common.FmtError(c, "no_data")
+			return
+		}
+		if cast.ToInt(library[`type`]) != define.QALibraryType {
+			qaIndexType = cast.ToInt(c.PostForm(`qa_index_type`))
+		}
+		splitParams.QaIndexType = qaIndexType
+		if pdfPageNum == 0 {
+			group, err := common.QAImportGroupForFile(info)
+			if err != nil {
+				common.FmtError(c, "sys_err")
+				return
+			}
+			if group != (define.QAImportGroup{}) {
+				splitParams.QAImportGroup = group
+				splitParams.ChunkType = define.ChunkTypeNormal
+				if splitParams.ChunkAsync {
+					if err := common.StartQAGroupImport(userId, fileId, splitParams, common.GetLang(c)); err != nil {
+						common.FmtBridgeResponse(c, nil, -1, err)
+						return
+					}
+					common.FmtOk(c, nil)
 					return
 				}
-				common.FmtOk(c, nil)
-				return
 			}
 		}
 	}
 	if splitParams.ChunkAsync {
-		saveLibFileSplitAsync(c)
+		saveLibFileSplitAsync(c, qaIndexType, splitParams)
 		return
 	}
 	if splitParams.ChunkType == define.ChunkTypeAi && splitParams.AiChunkTaskId == "" {
@@ -1349,23 +1371,17 @@ func SaveLibFileSplit(c *gin.Context) {
 	}
 }
 
-func saveLibFileSplitAsync(c *gin.Context) {
+func saveLibFileSplitAsync(c *gin.Context, qaIndexType int, splitParams define.SplitParams) {
 	var userId int
 	if userId = GetAdminUserId(c); userId == 0 {
 		return
 	}
 	fileId := cast.ToInt(c.PostForm(`id`))
 	wordTotal := cast.ToInt(c.PostForm(`word_total`))
-	splitParams, list := define.SplitParams{}, make(define.DocSplitItems, 0)
-	qaIndexType := cast.ToInt(c.PostForm(`qa_index_type`))
+	var list define.DocSplitItems
 	pdfPageNum := cast.ToInt(c.PostForm(`pdf_page_num`))
 	if pdfPageNum < 0 {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
-		return
-	}
-	err := tool.JsonDecodeUseNumber(c.PostForm(`split_params`), &splitParams)
-	if err != nil {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_invalid`, `split_params`))))
 		return
 	}
 	if err := common.ValidateReasoningEffort(common.GetLang(c), splitParams.AiChunkReasoningEffort, `ai_chunk_reasoning_effort`); err != nil {
@@ -1387,6 +1403,7 @@ func saveLibFileSplitAsync(c *gin.Context) {
 	if splitParams.ChunkAsync {
 		// Save asynchronously
 		go func() {
+			var err error
 			if err = common.UpdateLibFileData(userId, fileId, msql.Datas{`status`: define.FileStatusChunking}); err != nil {
 				logs.Error(err.Error())
 				return

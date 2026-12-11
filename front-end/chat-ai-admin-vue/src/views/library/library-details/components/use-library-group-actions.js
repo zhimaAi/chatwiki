@@ -1,6 +1,6 @@
 import { ref } from 'vue'
-import { message, Modal } from 'ant-design-vue'
-import { deleteLibraryGroup, moveLibraryGroup, saveLibraryGroup } from '@/api/library'
+import { Modal } from 'ant-design-vue'
+import { deleteLibraryGroup, moveLibraryGroup } from '@/api/library'
 import { useI18n } from '@/hooks/web/useI18n'
 
 export function useLibraryGroupActions({ groupType, libraryId, groups, selectedId, refresh, reset, deleteTitle }) {
@@ -25,19 +25,7 @@ export function useLibraryGroupActions({ groupType, libraryId, groups, selectedI
       }
     })
   }
-  async function handleGroupAction({ key, record }) {
-    if (key === 'examples') {
-      if (saving) return
-      saving = true
-      try {
-        await saveLibraryGroup({ library_id: libraryId.value, group_type: groupType, examples: true })
-        await refresh()
-        message.success(t('add_examples_success'))
-      } finally {
-        saving = false
-      }
-      return
-    }
+  function handleGroupAction({ key, record }) {
     if (key === 'delete') return handleDelete(record)
     openGroupModal(record, key)
   }

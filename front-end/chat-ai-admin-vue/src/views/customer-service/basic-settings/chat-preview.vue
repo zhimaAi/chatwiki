@@ -1,16 +1,32 @@
 <template>
   <section class="chat-preview">
-    <header><span>{{ t('chat_test') }}</span><a-button size="small" @click="reset">{{ t('new_chat') }}</a-button></header>
-    <div v-if="error" class="error"><a-alert type="error" :message="error" show-icon /><a-button @click="reset">{{ t('retry') }}</a-button></div>
-    <div class="messages" ref="scrollBox">
-      <a-spin v-if="initializing" />
-      <MessageList v-else show-sender-name :messages="session.messageList" :robot-info="context.robotInfo" @click-msg-meun="value = $event" @open-prompt-log="item => promptLog?.open(item)" @open-library="openLibrary" />
+    <div class="preview-content" :inert="variableOpen || undefined">
+      <div v-if="!session.chat_variables.need_fill_variable && session.chat_variables.fill_variables.length" class="form-banner">
+        <span>{{ chatTestT('title_form_info') }}</span>
+        <a-button type="link" size="small" :disabled="busy || session.sendLock || initializing" @click="openVariables">
+          <EditOutlined />{{ chatTestT('btn_edit') }}
+        </a-button>
+      </div>
+      <header><span>{{ t('chat_test') }}</span><a-button size="small" @click="reset">{{ t('new_chat') }}</a-button></header>
+      <div v-if="error" class="error"><a-alert type="error" :message="error" show-icon /><a-button @click="reset">{{ t('retry') }}</a-button></div>
+      <div class="messages" ref="scrollBox">
+        <a-spin v-if="initializing" />
+        <MessageList v-else show-sender-name :messages="session.messageList" :robot-info="context.robotInfo" @click-msg-meun="value = $event" @open-prompt-log="item => promptLog?.open(item)" @open-library="openLibrary" />
+      </div>
+      <div class="composer">
+        <a-button v-if="session.chat_variables.need_fill_variable" type="link" @click="openVariables">{{ t('fill_variables') }}</a-button>
+        <MessageInput v-model:value="value" v-model:file-list="files" :loading="busy || session.sendLock || initializing" :show-stop="!initializing" :show-upload="Number(context.robotInfo.question_multiple_switch) === 1" @send="send" @stop="stop" />
+      </div>
     </div>
-    <div class="composer">
-      <a-button v-if="session.chat_variables.need_fill_variable" type="link" @click="variables?.handleEdit()">{{ t('fill_variables') }}</a-button>
-      <MessageInput v-model:value="value" v-model:file-list="files" :loading="busy || session.sendLock || initializing" :show-stop="!initializing" :show-upload="Number(context.robotInfo.question_multiple_switch) === 1" @send="send" @stop="stop" />
-    </div>
-    <VariableModal ref="variables" />
+    <div v-if="variableOpen" class="preview-mask" aria-hidden="true" />
+    <VariableModal
+      inline
+      :open="variableOpen"
+      :variables="session.chat_variables"
+      :loading="savingVariables"
+      @submit="saveVariables"
+      @close="variableOpen = false"
+    />
     <PromptLogAlert ref="promptLog" />
     <LibraryInfoAlert ref="libraryInfo" />
   </section>
@@ -18,23 +34,29 @@
 <script setup>
 import { inject, nextTick, onBeforeUnmount, provide, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
+import { EditOutlined } from '@ant-design/icons-vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import { useUserStore } from '@/stores/modules/user'
 import { createRobotChatSession } from '@/stores/modules/chat'
 import { checkChatRequestPermission } from '@/api/robot'
 import MessageList from '@/views/robot/robot-test/components/message-list.vue'
 import MessageInput from '@/views/robot/robot-test/components/message-input.vue'
-import VariableModal from '@/views/robot/robot-test/components/variable-modal/index.vue'
+import VariableModal from '../chat/components/variable-modal.vue'
 import PromptLogAlert from '@/views/robot/robot-test/components/prompt-log-alert.vue'
 import LibraryInfoAlert from '@/views/robot/robot-test/components/library-info-alert.vue'
 import { generateRandomId } from '@/utils'
+import { chatVariableCacheKey } from '@/utils/chat-variable-cache'
 import { serializeRobotConfig } from '../config-session'
 const props = defineProps({ resetKey: { type: Number, default: 0 } })
 const { t } = useI18n('views.customer-service.index')
 const { t: chatTestT } = useI18n('views.robot.robot-test.index')
+const { t: chatT } = useI18n('views.customer-service.chat')
 const user = useUserStore()
 const context = inject('customerRobotContext')
-const session = reactive(createRobotChatSession({ isolatedIM: true }))
+const session = reactive(createRobotChatSession({
+  isolatedIM: true,
+  variableCacheKey: chatVariableCacheKey(user.user_id, context.robotInfo.robot_key, 'preview')
+}))
 provide('robotChatSession', session)
 const value = ref('')
 const files = ref([])
@@ -42,7 +64,8 @@ const error = ref('')
 const busy = ref(false)
 const initializing = ref(false)
 const scrollBox = ref(null)
-const variables = ref(null)
+const variableOpen = ref(false)
+const savingVariables = ref(false)
 const promptLog = ref(null)
 const libraryInfo = ref(null)
 let version = 0
@@ -54,6 +77,8 @@ function stop() { version++; busy.value = false; initializing.value = false; ses
 async function reset() {
   const current = ++version
   session.$reset()
+  variableOpen.value = false
+  savingVariables.value = false
   value.value = ''
   files.value = []
   busy.value = false
@@ -79,20 +104,48 @@ async function reset() {
   } catch (err) { if (alive && current === version) error.value = err.message || t('preview_failed') }
   finally { if (alive && current === version) initializing.value = false }
 }
+async function syncConfiguration(current) {
+  await context.waitForSave()
+  if (!alive || current !== version) return false
+  const latestRevision = context.savedRevision?.value || 0
+  if (latestRevision !== configurationRevision) {
+    await session.createChat({ ...welcomeParams, dialogue_id: session.dialogue_id, refreshOnly: true })
+    if (!alive || current !== version) return false
+    configurationRevision = latestRevision
+  }
+  return true
+}
+async function openVariables() {
+  if (busy.value || initializing.value || session.sendLock) return
+  const current = version
+  busy.value = true
+  try {
+    if (await syncConfiguration(current)) variableOpen.value = session.chat_variables.wait_variables.length > 0
+  } catch (err) { if (alive && current === version) message.error(err.message || t('preview_failed')) }
+  finally { if (alive && current === version) busy.value = false }
+}
+async function saveVariables(values) {
+  if (savingVariables.value || session.sendLock || initializing.value) return
+  const current = version
+  const variables = session.chat_variables
+  savingVariables.value = true
+  try {
+    if (!await syncConfiguration(current) || session.chat_variables !== variables) return
+    const response = await session.handleEditVariables({ chat_prompt_variables: values })
+    if (alive && current === version && response !== null) variableOpen.value = false
+  } catch (err) { if (alive && current === version) message.error(err.message || chatT('error_variables')) }
+  finally { if (alive && current === version) savingVariables.value = false }
+}
 async function send() {
-  if (busy.value || initializing.value || session.sendLock || (!value.value.trim() && !files.value.length)) return
+  if (busy.value || initializing.value || variableOpen.value || session.sendLock || (!value.value.trim() && !files.value.length)) return
   if (files.value.some(file => file.status !== 'done')) { message.error(t('wait_for_attachments')); return }
   const current = version
   busy.value = true
   try {
-    await context.waitForSave()
-    if (!alive || current !== version) return
-    const latestRevision = context.savedRevision?.value || 0
-    if (latestRevision !== configurationRevision) {
-      await session.createChat({ ...welcomeParams, dialogue_id: session.dialogue_id, refreshOnly: true })
-      if (!alive || current !== version) return
-      configurationRevision = latestRevision
-      if (session.chat_variables.need_fill_variable) return
+    if (!await syncConfiguration(current)) return
+    if (session.chat_variables.need_fill_variable) {
+      variableOpen.value = true
+      return
     }
     session.robot.robot_name = context.robotInfo.robot_name || session.robot.robot_name
     session.robot.robot_avatar = context.robotInfo.robot_avatar_url || session.robot.robot_avatar
@@ -116,11 +169,28 @@ async function send() {
 }
 function openLibrary(files, file) { libraryInfo.value?.open(files, file) }
 watch(() => props.resetKey, reset, { immediate: true })
+watch(() => session.chat_variables, (variables) => {
+  if (!variables.wait_variables.length) variableOpen.value = false
+  else if (variables.need_fill_variable) variableOpen.value = true
+})
 watch(() => session.messageList, async () => { await nextTick(); if (scrollBox.value) scrollBox.value.scrollTop = scrollBox.value.scrollHeight }, { deep: true })
 onBeforeUnmount(() => { alive = false; version++; session.$reset() })
 </script>
 <style lang="less" scoped>
-.chat-preview { height: 100%; display: flex; flex-direction: column; background: #fff; overflow: hidden; }
+.chat-preview { position: relative; height: 100%; background: #fff; overflow: hidden; }
+.preview-content { height: 100%; display: flex; flex-direction: column; }
+.preview-mask { position: absolute; inset: 0; background: rgb(0 0 0 / 60%); z-index: 1; }
+.form-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 12px 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #eef5ff, #fff 60%);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 8%);
+  font-weight: 500;
+}
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 24px; font-size: 16px; line-height: 24px; font-weight: 500; color: #222; }
 header :deep(.ant-btn) { height: 32px; padding: 0 12px; border-color: #d8d8d8; border-radius: 6px; font-size: 14px; font-weight: 400; box-shadow: none; }
 .messages { flex: 1; min-height: 0; overflow: auto; padding: 0 24px; }

@@ -1,22 +1,28 @@
 <template>
-  <a-modal
-    wrapClassName="customer-service-variable-modal"
-    :open="props.open"
-    :title="null"
-    :footer="null"
-    :closable="!props.loading"
-    :keyboard="!props.loading"
-    :maskClosable="false"
-    :width="560"
-    :bodyStyle="{ padding: 0 }"
+  <component
+    :is="props.inline ? 'dialog' : Modal"
+    ref="container"
+    v-bind="containerProps"
+    :aria-labelledby="titleId"
     @cancel="handleClose"
   >
     <div class="modal-header">
       <div class="banner-bg" aria-hidden="true"></div>
-      <div class="title">{{ t('title_fill_info') }}</div>
+      <h2 :id="titleId" class="title">{{ t('title_fill_info') }}</h2>
     </div>
-    <div class="form-body">
-      <a-form :model="formState" ref="formRef" layout="vertical">
+    <a-form
+      ref="formRef"
+      class="variable-form"
+      :name="titleId"
+      :aria-labelledby="titleId"
+      :model="formState"
+      layout="vertical"
+      method="post"
+      @submit="captureSubmit"
+      @finish="handleSubmit"
+      @finishFailed="focusInvalidField"
+    >
+      <div class="form-body">
         <a-form-item
           v-for="item in fields"
           :key="item.variable_key"
@@ -56,33 +62,52 @@
             :disabled="props.loading"
           >{{ item.variable_name }}</a-checkbox>
         </a-form-item>
-      </a-form>
-    </div>
-    <div class="form-footer">
-      <a-button block type="primary" :loading="props.loading || validating" @click="handleSubmit">
-        {{ t('btn_submit') }}
-      </a-button>
-    </div>
-  </a-modal>
+      </div>
+      <div class="form-footer">
+        <a-button block type="primary" html-type="submit" :loading="props.loading">
+          {{ t('btn_submit') }}
+        </a-button>
+        <a-button v-if="props.inline" :disabled="props.loading" @click="handleClose">
+          {{ customerT('cancel') }}
+        </a-button>
+      </div>
+    </a-form>
+  </component>
 </template>
 
 <script setup>
-import { computed, nextTick, onScopeDispose, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, reactive, ref, useId, watch } from 'vue'
+import { Modal } from 'ant-design-vue'
 import { safeParseJson } from '@/utils/agent-process'
 import { useI18n } from '@/hooks/web/useI18n'
 
-// 只校验并提交变量副本，接口/首轮缓存及成功关闭归父页和客服聊天Store。
 const { t } = useI18n('views.robot.robot-test.components.variable-modal.index')
+const { t: customerT } = useI18n('views.customer-service.index')
 const props = defineProps({
   open: { type: Boolean, default: false },
   variables: { type: Object, default: () => ({}) },
-  loading: { type: Boolean, default: false }
+  loading: { type: Boolean, default: false },
+  inline: { type: Boolean, default: false }
 })
 const emit = defineEmits(['submit', 'close'])
+const titleId = useId()
+const container = ref(null)
 const formRef = ref(null)
 const formState = reactive({})
-const validating = ref(false)
 let formVersion = 0
+let submittedVersion = -1
+
+const containerProps = computed(() => props.inline ? { class: 'preview-dialog' } : {
+  wrapClassName: 'customer-service-variable-modal',
+  open: props.open,
+  title: null,
+  footer: null,
+  closable: !props.loading,
+  keyboard: !props.loading,
+  maskClosable: false,
+  width: 560,
+  bodyStyle: { padding: 0 }
+})
 
 const fields = computed(() => {
   const waiting = props.variables.wait_variables || []
@@ -106,9 +131,14 @@ const resetForm = () => {
 watch([() => props.open, () => props.variables], () => {
   // 重新打开或父页切换会话/机器人时换一份表单，旧异步校验不得提交到新会话。
   formVersion++
-  validating.value = false
   resetForm()
 }, { immediate: true, flush: 'sync' })
+
+watch([() => props.open, container], ([open, dialog]) => {
+  if (!props.inline || !dialog) return
+  if (open && !dialog.open) dialog.show()
+  if (!open && dialog.open) dialog.close()
+}, { flush: 'post' })
 
 onScopeDispose(() => { formVersion++ })
 
@@ -117,31 +147,33 @@ const getLength = (item) => item.max_input_length > 0 ? Number(item.max_input_le
 const handleClose = () => {
   if (props.loading) return
   formVersion++
-  validating.value = false
   resetForm()
   emit('close')
 }
 
-const handleSubmit = async () => {
-  if (!props.open || props.loading || validating.value) return
+const captureSubmit = () => {
+  submittedVersion = props.open && !props.loading ? formVersion : -1
+}
+
+const handleSubmit = () => {
+  if (submittedVersion !== formVersion || !props.open || props.loading) return
+  submittedVersion = -1
+  const values = fields.value.map((item) => ({
+    ...item,
+    options: item.options.map((option) => ({ ...option })),
+    value: item.variable_type === 'checkbox_switch'
+      ? (formState[item.variable_key] ? 1 : 0)
+      : formState[item.variable_key]
+  }))
+  emit('submit', values)
+}
+
+const focusInvalidField = async ({ outOfDate }) => {
+  if (outOfDate || submittedVersion !== formVersion) return
   const version = formVersion
-  validating.value = true
-  try {
-    await formRef.value.validate()
-    if (version !== formVersion || !props.open || props.loading) return
-    const values = fields.value.map((item) => ({
-      ...item,
-      options: item.options.map((option) => ({ ...option })),
-      value: item.variable_type === 'checkbox_switch'
-        ? (formState[item.variable_key] ? 1 : 0)
-        : formState[item.variable_key]
-    }))
-    // 不自行关闭/清空；保存失败时父页保持open，编辑内容仍可重试。
-    emit('submit', values)
-  } catch {
-    // 必填错误由表单显示，保留当前输入。
-  } finally {
-    if (version === formVersion) validating.value = false
+  await nextTick()
+  if (version === formVersion) {
+    formRef.value?.$el?.querySelector('.ant-form-item-has-error :is(input, [role="combobox"])')?.focus()
   }
 }
 </script>
@@ -163,6 +195,7 @@ const handleSubmit = async () => {
     position: relative;
     z-index: 9;
     padding-left: 24px;
+    margin: 0;
     color: var(--app-text-primary);
     font-size: 24px;
     font-weight: 500;
@@ -187,5 +220,26 @@ const handleSubmit = async () => {
 }
 .form-footer {
   padding: 8px 24px 24px;
+}
+.preview-dialog {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--app-bg-elevated, #fff);
+  color: var(--app-text-primary, #222);
+  z-index: 2;
+
+  &[open], .variable-form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .form-body { overscroll-behavior: contain; }
+  .form-footer { display: flex; gap: 8px; }
 }
 </style>
