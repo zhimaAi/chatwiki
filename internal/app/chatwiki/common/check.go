@@ -83,7 +83,16 @@ func CheckChatRequest(c *gin.Context, compatibilityXkf ...bool) (*define.ChatBas
 	}
 	relUserId := cast.ToInt(strings.TrimSpace(c.PostForm(`rel_user_id`)))
 	useNewDialogue := cast.ToInt(c.PostForm(`use_new_dialogue`))
-	return &define.ChatBaseParam{AppType: appType, Openid: openid, AdminUserId: adminUserId, Robot: robot, Customer: customer, RelUserId: relUserId, UseNewDialogue: useNewDialogue}, nil
+	return &define.ChatBaseParam{
+		AppType:        appType,
+		Openid:         openid,
+		ClientIP:       c.ClientIP(),
+		AdminUserId:    adminUserId,
+		Robot:          robot,
+		Customer:       customer,
+		RelUserId:      relUserId,
+		UseNewDialogue: useNewDialogue,
+	}, nil
 
 }
 

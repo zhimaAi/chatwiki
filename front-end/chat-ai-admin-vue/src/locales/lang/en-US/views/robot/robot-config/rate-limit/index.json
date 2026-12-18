@@ -1,11 +1,16 @@
 {
   "title": "Rate Limit Settings",
-  "config_title": "Rate Limit Settings",
+  "config_title": "User Rate Limit Settings",
+  "ip_config_title": "IP Rate Limit Settings",
   "trigger_action": "Action When Rate Limited",
   "action_no_reply": "Do Not Reply",
   "action_reply_content": "Reply with Custom Message",
   "reply_placeholder": "Enter a rate limit message, for example: You are sending messages too frequently. Please try again later.",
   "save_config": "Save Settings",
+  "unsaved_changes_title": "Unsaved Changes",
+  "unsaved_changes_message": "Switching tabs will discard your unsaved changes.",
+  "discard_and_switch": "Discard and Switch",
+  "stay_on_tab": "Stay on This Tab",
   "retry": "Retry",
   "msg_missing_robot_key": "The robot identifier is missing, so rate limit settings cannot be loaded.",
   "msg_load_failed": "Failed to load rate limit settings. Please try again later.",
@@ -16,13 +21,17 @@
   "five_minute": {
     "title": "5-Minute Rate Limit",
     "desc": "Limit the number of messages each user can send within five minutes.",
+    "desc_ip": "Limit the number of messages each IP address can send within five minutes.",
     "limit_label": "Messages per 5 Minutes",
-    "limit_help": "The maximum number of messages each user can send within five minutes."
+    "limit_help": "The maximum number of messages each user can send within five minutes.",
+    "limit_help_ip": "The maximum number of messages each IP address can send within five minutes."
   },
   "daily": {
     "title": "Daily Rate Limit",
     "desc": "Limit the number of messages each user can send each day.",
+    "desc_ip": "Limit the number of messages each IP address can send each day.",
     "limit_label": "Daily Message Limit",
-    "limit_help": "The maximum number of messages each user can send each day."
+    "limit_help": "The maximum number of messages each user can send each day.",
+    "limit_help_ip": "The maximum number of messages each IP address can send each day."
   }
 }

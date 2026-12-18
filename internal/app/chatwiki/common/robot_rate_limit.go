@@ -5,10 +5,12 @@ package common
 import (
 	"chatwiki/internal/app/chatwiki/define"
 	"chatwiki/internal/app/chatwiki/i18n"
+	"chatwiki/internal/pkg/lib_define"
 	"chatwiki/internal/pkg/lib_redis"
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -89,7 +91,7 @@ func GetRobotRateLimitConfInfo(robotKey string) (msql.Params, error) {
 	return result, err
 }
 
-func GetRobotRateLimitConf(lang string, adminUserId int, robotKey string) (*define.RobotRateLimitConfParams, error) {
+func GetRobotRateLimitConf(lang string, adminUserId int, robotKey, limitType string) (*define.RobotRateLimitConfParams, error) {
 	if err := checkRobotRateLimitConfRobot(lang, adminUserId, robotKey); err != nil {
 		return nil, err
 	}
@@ -98,22 +100,30 @@ func GetRobotRateLimitConf(lang string, adminUserId int, robotKey string) (*defi
 		logs.Error(err.Error())
 		return nil, errors.New(i18n.Show(lang, `sys_err`))
 	}
-	if len(info) == 0 {
-		return define.DefaultRobotRateLimitConf(robotKey), nil
-	}
-	return BuildRobotRateLimitConfParams(info), nil
+	return buildRobotRateLimitConfParams(info, robotKey, limitType), nil
 }
 
-func BuildRobotRateLimitConfParams(info msql.Params) *define.RobotRateLimitConfParams {
+func robotRateLimitConfPrefix(limitType string) string {
+	if limitType == define.RobotRateLimitTypeIP {
+		return `ip_`
+	}
+	return ``
+}
+
+func buildRobotRateLimitConfParams(info msql.Params, robotKey, limitType string) *define.RobotRateLimitConfParams {
+	prefix := robotRateLimitConfPrefix(limitType)
+	if _, ok := info[prefix+`switch_status`]; !ok {
+		return define.DefaultRobotRateLimitConf(robotKey)
+	}
 	return &define.RobotRateLimitConfParams{
-		RobotKey:               info[`robot_key`],
-		SwitchStatus:           cast.ToInt(info[`switch_status`]),
-		FiveMinuteLimit:        cast.ToInt64(info[`five_minute_limit`]),
-		FiveMinuteReplyType:    cast.ToInt(info[`five_minute_reply_type`]),
-		FiveMinuteReplyContent: info[`five_minute_reply_content`],
-		DailyLimit:             cast.ToInt64(info[`daily_limit`]),
-		DailyReplyType:         cast.ToInt(info[`daily_reply_type`]),
-		DailyReplyContent:      info[`daily_reply_content`],
+		RobotKey:               robotKey,
+		SwitchStatus:           cast.ToInt(info[prefix+`switch_status`]),
+		FiveMinuteLimit:        cast.ToInt64(info[prefix+`five_minute_limit`]),
+		FiveMinuteReplyType:    cast.ToInt(info[prefix+`five_minute_reply_type`]),
+		FiveMinuteReplyContent: info[prefix+`five_minute_reply_content`],
+		DailyLimit:             cast.ToInt64(info[prefix+`daily_limit`]),
+		DailyReplyType:         cast.ToInt(info[prefix+`daily_reply_type`]),
+		DailyReplyContent:      info[prefix+`daily_reply_content`],
 	}
 }
 
@@ -126,21 +136,28 @@ func SaveRobotRateLimitConf(lang string, adminUserId int, params define.RobotRat
 	if err := checkRobotRateLimitConfParams(lang, params); err != nil {
 		return nil, err
 	}
+	lockKey := define.LockPreKey + `RobotRateLimitConf.` + params.RobotKey
+	if !lib_redis.AddLock(define.Redis, lockKey, 5*time.Minute) {
+		return nil, errors.New(i18n.Show(lang, `op_lock`))
+	}
+	defer lib_redis.UnLock(define.Redis, lockKey)
+
 	info, err := GetRobotRateLimitConfInfo(params.RobotKey)
 	if err != nil {
 		logs.Error(err.Error())
 		return nil, errors.New(i18n.Show(lang, `sys_err`))
 	}
+	prefix := robotRateLimitConfPrefix(params.LimitType)
 	data := msql.Datas{
-		`admin_user_id`:             adminUserId,
-		`switch_status`:             params.SwitchStatus,
-		`five_minute_limit`:         params.FiveMinuteLimit,
-		`five_minute_reply_type`:    params.FiveMinuteReplyType,
-		`five_minute_reply_content`: params.FiveMinuteReplyContent,
-		`daily_limit`:               params.DailyLimit,
-		`daily_reply_type`:          params.DailyReplyType,
-		`daily_reply_content`:       params.DailyReplyContent,
-		`update_time`:               tool.Time2Int(),
+		`admin_user_id`:                      adminUserId,
+		prefix + `switch_status`:             params.SwitchStatus,
+		prefix + `five_minute_limit`:         params.FiveMinuteLimit,
+		prefix + `five_minute_reply_type`:    params.FiveMinuteReplyType,
+		prefix + `five_minute_reply_content`: params.FiveMinuteReplyContent,
+		prefix + `daily_limit`:               params.DailyLimit,
+		prefix + `daily_reply_type`:          params.DailyReplyType,
+		prefix + `daily_reply_content`:       params.DailyReplyContent,
+		`update_time`:                        tool.Time2Int(),
 	}
 	m := msql.Model(define.TableChatAiRobotRateLimitConf, define.Postgres)
 	update := func() error {
@@ -166,33 +183,62 @@ func SaveRobotRateLimitConf(lang string, adminUserId int, params define.RobotRat
 		return nil, errors.New(i18n.Show(lang, `sys_err`))
 	}
 	lib_redis.DelCacheData(define.Redis, &RobotRateLimitConfCacheBuildHandler{RobotKey: params.RobotKey})
-	return GetRobotRateLimitConf(lang, adminUserId, params.RobotKey)
+	return GetRobotRateLimitConf(lang, adminUserId, params.RobotKey, params.LimitType)
 }
 
-func CheckRobotRateLimit(robotKey, openid string) (RobotRateLimitResult, error) {
+func CheckRobotRateLimit(robotKey, openid, appType, clientIP string) (RobotRateLimitResult, error) {
 	result := RobotRateLimitResult{Status: RobotRateLimitStatusAllowed}
 	confInfo, err := GetRobotRateLimitConfInfo(robotKey)
-	if err != nil || len(confInfo) == 0 || cast.ToInt(confInfo[`switch_status`]) != define.SwitchOn {
+	if err != nil || len(confInfo) == 0 {
 		return result, err
 	}
-	conf := BuildRobotRateLimitConfParams(confInfo)
-	fiveMinuteKey := fmt.Sprintf(`chatwiki.robot_rate_limit.5m.%s.%s`, robotKey, openid)
-	dailyKey := fmt.Sprintf(`chatwiki.robot_rate_limit.daily.%s.%s.%s`, robotKey, openid, tool.Date(`Ymd`))
-	result.Status, err = define.Redis.Eval(
+	day := tool.Date(`Ymd`)
+	userConf := buildRobotRateLimitConfParams(confInfo, robotKey, define.RobotRateLimitTypeUser)
+	if userConf.SwitchStatus == define.SwitchOn {
+		keys := robotRateLimitKeys(`chatwiki.robot_rate_limit`, robotKey, openid, day)
+		result, err = checkRobotRateLimitCounters(keys, userConf)
+	}
+
+	ipConf := buildRobotRateLimitConfParams(confInfo, robotKey, define.RobotRateLimitTypeIP)
+	if ipConf.SwitchStatus != define.SwitchOn || (appType != lib_define.AppYunH5 && appType != lib_define.AppYunPc) {
+		return result, err
+	}
+	ip, parseErr := netip.ParseAddr(clientIP)
+	if parseErr != nil {
+		return result, err
+	}
+	keys := robotRateLimitKeys(`chatwiki.robot_rate_limit.ip`, robotKey, ip.Unmap().WithZone(``).String(), day)
+	ipResult, ipErr := checkRobotRateLimitCounters(keys, ipConf)
+	if result.Status == RobotRateLimitStatusAllowed {
+		result = ipResult
+	}
+	return result, errors.Join(err, ipErr)
+}
+
+func robotRateLimitKeys(prefix, robotKey, identity, day string) []string {
+	return []string{
+		fmt.Sprintf(`%s.5m.%s.%s`, prefix, robotKey, identity),
+		fmt.Sprintf(`%s.daily.%s.%s.%s`, prefix, robotKey, identity, day),
+	}
+}
+
+func checkRobotRateLimitCounters(keys []string, conf *define.RobotRateLimitConfParams) (RobotRateLimitResult, error) {
+	status, err := define.Redis.Eval(
 		context.Background(),
 		robotRateLimitCounterScript,
-		[]string{fiveMinuteKey, dailyKey},
+		keys,
 		define.RobotRateLimitFiveMinuteWindowSeconds,
 		conf.FiveMinuteLimit,
 		conf.DailyLimit,
-		86400,
+		define.RobotRateLimitDailyWindowSeconds,
 		RobotRateLimitStatusAllowed,
 		RobotRateLimitStatusFiveMinute,
 		RobotRateLimitStatusDaily,
 	).Int()
 	if err != nil {
-		return result, err
+		return RobotRateLimitResult{Status: RobotRateLimitStatusAllowed}, err
 	}
+	result := RobotRateLimitResult{Status: status}
 	switch result.Status {
 	case RobotRateLimitStatusFiveMinute:
 		result.ReplyType = conf.FiveMinuteReplyType

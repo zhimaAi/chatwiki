@@ -9,14 +9,22 @@
         <div
           class="top-tab"
           :class="{ active: activeTab === 'local' }"
-          @click="activeTab = 'local'"
+          @click="handleTabChange('local')"
         >
           {{ t('tab_local_docs') }}
         </div>
         <div
+          v-if="isCustomerLayout"
+          class="top-tab"
+          :class="{ active: activeTab === 'goods' }"
+          @click="handleTabChange('goods')"
+        >
+          {{ t('tab_goods_library') }}
+        </div>
+        <div
           class="top-tab"
           :class="{ active: activeTab === 'related' }"
-          @click="activeTab = 'related'"
+          @click="handleTabChange('related')"
         >
           {{ t('tab_related_knowledge') }}
         </div>
@@ -24,20 +32,62 @@
 
       <div class="tab-panel">
         <LocalDocs v-if="activeTab === 'local'" />
-        <RelatedKnowledge v-if="activeTab === 'related'" />
+        <GoodsLibrary v-else-if="isCustomerLayout && activeTab === 'goods'" embedded />
+        <RelatedKnowledge v-else-if="activeTab === 'related'" />
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from '@/hooks/web/useI18n'
+import { isCustomerServiceClawbotRoute } from '@/utils/clawbot-layout'
+import GoodsLibrary from '@/views/library/goods-library/index.vue'
 import LocalDocs from './LocalDocs.vue'
 import RelatedKnowledge from './RelatedKnowledge.vue'
 
 const { t } = useI18n('views.clawbot.knowledge.index')
-const activeTab = ref('local')
+const route = useRoute()
+const router = useRouter()
+const isCustomerLayout = computed(() => isCustomerServiceClawbotRoute(route))
+
+const resolveTab = (tabValue) => {
+  const raw = Array.isArray(tabValue) ? tabValue[0] : tabValue
+  if (raw === 'goods' && isCustomerLayout.value) return 'goods'
+  if (raw === 'related') return 'related'
+  return 'local'
+}
+
+const activeTab = ref(resolveTab(route.query.tab))
+
+const handleTabChange = (nextTab) => {
+  const normalizedTab = resolveTab(nextTab)
+  activeTab.value = normalizedTab
+  if (route.query.tab !== undefined && route.query.tab !== normalizedTab) {
+    const nextQuery = { ...route.query }
+    if (normalizedTab === 'local') {
+      delete nextQuery.tab
+    } else {
+      nextQuery.tab = normalizedTab
+    }
+    router.replace({ path: route.path, query: nextQuery })
+  }
+}
+
+watch(
+  () => [route.query.tab, isCustomerLayout.value],
+  ([tabValue]) => {
+    if (tabValue !== undefined) {
+      activeTab.value = resolveTab(tabValue)
+      return
+    }
+    if (!isCustomerLayout.value && activeTab.value === 'goods') {
+      activeTab.value = 'local'
+    }
+  }
+)
 </script>
 
 <style lang="less" scoped>

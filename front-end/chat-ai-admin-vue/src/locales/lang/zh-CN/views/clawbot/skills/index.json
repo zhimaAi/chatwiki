@@ -41,6 +41,7 @@
   "desc_agent_edit_file": "允许大模型编辑本地文件，请谨慎开启",
   "title_goods_recommend": "从商品库推荐商品",
   "desc_goods_recommend": "当用户有购买/了解某种商品意向时，由agent总结出用户意向，查询商品库给出推荐的商品",
+  "btn_go_goods_library": "前往商品库",
   "btn_recommend_scope": "推荐范围",
   "title_scope_modal": "推荐商品分组目录范围",
   "radio_scope_all": "全部商品",

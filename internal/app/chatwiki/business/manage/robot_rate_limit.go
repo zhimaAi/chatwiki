@@ -22,7 +22,7 @@ func GetRobotRateLimitConf(c *gin.Context) {
 		common.FmtError(c, `param_err`, middlewares.GetValidateErr(params, err, common.GetLang(c)).Error())
 		return
 	}
-	data, err := common.GetRobotRateLimitConf(common.GetLang(c), adminUserId, params.RobotKey)
+	data, err := common.GetRobotRateLimitConf(common.GetLang(c), adminUserId, params.RobotKey, params.LimitType)
 	c.String(http.StatusOK, lib_web.FmtJson(data, err))
 }
 

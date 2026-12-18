@@ -151,7 +151,7 @@ async function send() {
     session.robot.robot_avatar = context.robotInfo.robot_avatar_url || session.robot.robot_avatar
     session.robot.enable_question_guide = String(context.robotInfo.enable_question_guide) === 'true'
     session.robot.enable_common_question = String(context.robotInfo.enable_common_question) === 'true'
-    const checked = await checkChatRequestPermission({ robot_key: session.robot.robot_key, openid: session.robot.openid, question: value.value, form_ids: session.robot.form_ids, dialogue_id: session.dialogue_id, is_draft: 1 })
+    const checked = await checkChatRequestPermission({ robot_key: session.robot.robot_key, openid: session.robot.openid, question: value.value, dialogue_id: session.dialogue_id, is_draft: 1 })
     if (!alive || current !== version) return
     if (checked.data?.words?.length) { message.error(chatTestT('msg_sensitive_words', { words: checked.data.words.join(';') })); return }
     let content = value.value.trim()

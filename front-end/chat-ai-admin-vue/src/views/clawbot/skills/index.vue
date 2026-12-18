@@ -158,7 +158,10 @@
               <div class="skill-tag tool">{{ t('tag_tool') }}</div>
             </div>
             <OverflowTooltip :tooltip-width="320" :title="t('desc_goods_recommend')">
-              <div class="skill-desc">{{ t('desc_goods_recommend') }}</div>
+              <div class="skill-desc">
+                {{ t('desc_goods_recommend') }}
+                <span class="recommend-scope-btn" @click.stop="handleGoGoodsLibrary">{{ t('btn_go_goods_library') }}</span>
+              </div>
             </OverflowTooltip>
           </div>
           <div class="skill-actions">
@@ -327,9 +330,11 @@ import { DeleteOutlined, DownOutlined, EditOutlined, ExclamationCircleOutlined, 
 import { message, Modal } from 'ant-design-vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import { useClawbotStore } from '@/stores/modules/clawbot'
+import { isCustomerServiceClawbotRoute } from '@/utils/clawbot-layout'
 import { storeToRefs } from 'pinia'
 import { getRobotList, relationWorkFlow } from '@/api/robot/index'
 import { deleteClawbotSkill, getClawbotSkillList, saveClawbotRobotSkills } from '@/api/clawbot'
+import { getClawbotLocation } from '../navigation'
 import AddSkillModal from './components/AddSkillModal.vue'
 import AddToolModal from './components/AddToolModal.vue'
 import GoodsRecommendScopeModal from './components/GoodsRecommendScopeModal.vue'
@@ -445,6 +450,14 @@ const toggleGoodsRecommend = async (checked) => {
 
 const handleOpenScopeModal = () => {
   scopeModalVisible.value = true
+}
+
+const handleGoGoodsLibrary = () => {
+  if (isCustomerServiceClawbotRoute(route)) {
+    router.push(getClawbotLocation(route, 'knowledge', { ...route.query, tab: 'goods' }))
+    return
+  }
+  router.push('/library/goods-library')
 }
 
 const handleScopeConfirm = () => {

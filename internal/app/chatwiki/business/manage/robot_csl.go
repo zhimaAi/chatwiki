@@ -278,11 +278,6 @@ func CreateRobotCsl(lang string, id, adminUserId int, form_id, library_id string
 				robotCsl.Librarys[cast.ToInt(libraryId)] = nil
 			}
 		}
-		if len(robot[`form_ids`]) > 0 {
-			for _, formId := range strings.Split(robot[`form_ids`], `,`) {
-				robotCsl.Forms[cast.ToInt(formId)] = nil
-			}
-		}
 	case define.ApplicationTypeFlow:
 		nodes, sqlErr := msql.Model(`work_flow_node`, define.Postgres).Where(`robot_id`, cast.ToString(id)).
 			Where(`data_type`, cast.ToString(define.DataTypeDraft)).Select()
@@ -497,23 +492,13 @@ func ApplyChatRobot(lang string, robot msql.Params, cslIdMaps *common.CslIdMaps,
 	chatRobot[`check_name`] = `1`
 	for key, val := range robot {
 		switch key {
-		case `id`, `admin_user_id`, `robot_key`, `work_flow_ids`, `default_library_id`, `normal_library_id`, `default_app_config`, `start_node_key`, `work_flow_model_config_ids`, `creator`:
+		case `id`, `admin_user_id`, `robot_key`, `work_flow_ids`, `form_ids`, `default_library_id`, `normal_library_id`, `default_app_config`, `start_node_key`, `work_flow_model_config_ids`, `creator`:
 		case `library_ids`:
 			newVals := make([]string, 0)
 			if len(val) > 0 {
 				for _, oldLibraryId := range strings.Split(val, `,`) {
 					if newLibraryId := cslIdMaps.Librarys[cast.ToInt(oldLibraryId)]; newLibraryId > 0 {
 						newVals = append(newVals, cast.ToString(newLibraryId))
-					}
-				}
-			}
-			chatRobot[key] = strings.Join(newVals, `,`)
-		case `form_ids`:
-			newVals := make([]string, 0)
-			if len(val) > 0 {
-				for _, oldFormId := range strings.Split(val, `,`) {
-					if newFormId := cslIdMaps.Forms[cast.ToInt(oldFormId)]; newFormId > 0 {
-						newVals = append(newVals, cast.ToString(newFormId))
 					}
 				}
 			}

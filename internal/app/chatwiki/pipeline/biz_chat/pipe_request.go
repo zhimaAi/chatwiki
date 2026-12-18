@@ -307,7 +307,7 @@ func WebsocketNotifyByC(in *ChatInParam, out *ChatOutParam) pipeline.PipeResult 
 
 // CheckRobotRateLimit checks the five-minute and daily message limits after the customer message is saved.
 func CheckRobotRateLimit(in *ChatInParam, out *ChatOutParam) pipeline.PipeResult {
-	result, err := common.CheckRobotRateLimit(in.params.Robot[`robot_key`], in.params.Openid)
+	result, err := common.CheckRobotRateLimit(in.params.Robot[`robot_key`], in.params.Openid, in.params.AppType, in.params.ClientIP)
 	if err != nil {
 		logs.Error(`check robot rate limit failed,robot_key:%s,openid_md5:%s,err:%s`,
 			in.params.Robot[`robot_key`], tool.MD5(in.params.Openid), err.Error())

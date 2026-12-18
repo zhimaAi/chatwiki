@@ -8,13 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 	"time"
 
 	"github.com/spf13/cast"
 	"github.com/zhimaAi/go_tools/logs"
 	"github.com/zhimaAi/go_tools/msql"
-	"github.com/zhimaAi/llm_adaptor/v2/chat"
 )
 
 func GetFormInfo(formId, adminUserId int) (msql.Params, error) {
@@ -221,86 +219,4 @@ func checkIsNull(fieldType string, data any) (bool, error) {
 		return !cast.ToBool(data), nil
 	}
 	return true, nil
-}
-func BuildFunctionTools(formIdList []string, adminUserId int) ([]chat.Tool, error) {
-	var functionTools []chat.Tool
-	forms, err := msql.Model(`form`, define.Postgres).
-		Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Where(`id`, `in`, strings.Join(formIdList, `,`)).
-		Select()
-	if err != nil {
-		return nil, err
-	}
-	for _, form := range forms {
-		formFields, err := msql.Model(`form_field`, define.Postgres).
-			Where(`admin_user_id`, cast.ToString(adminUserId)).
-			Where(`form_id`, cast.ToString(form[`id`])).
-			Select()
-		if err != nil {
-			return nil, err
-		}
-
-		properties := make(map[string]interface{})
-		required := make([]string, 0)
-		for _, formField := range formFields {
-			properties[formField[`name`]] = map[string]interface{}{
-				`type`:        AmendFuncToolsPropertiesType(formField[`type`]),
-				`description`: formField[`description`],
-			}
-			if cast.ToBool(formField[`required`]) {
-				required = append(required, formField[`name`])
-			}
-		}
-		parameters, err := json.Marshal(map[string]any{`type`: `object`, `properties`: properties, `required`: required})
-		if err != nil {
-			return nil, err
-		}
-		functionTool := chat.Tool{
-			Type: `function`,
-			Function: chat.FunctionDefinition{
-				Name:        form[`name`],
-				Description: form[`description`] + `(Do not assign default values to any field)`,
-				Parameters:  parameters,
-			},
-		}
-		functionTools = append(functionTools, functionTool)
-	}
-	return functionTools, nil
-}
-
-func SaveFormData(adminUserId, robotId int, functionToolCall chat.ToolCall) error {
-	if robotKey, ok := IsWorkFlowFuncCall(cast.ToString(adminUserId), functionToolCall.Function.Name); ok && robotKey != `` {
-		return nil
-	}
-	robot, err := msql.Model(`chat_ai_robot`, define.Postgres).
-		Where(`id`, cast.ToString(robotId)).
-		Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Find()
-	if err != nil {
-		return err
-	}
-	if len(robot) == 0 {
-		return errors.New(`no robot data`)
-	}
-	forms, err := msql.Model(`form`, define.Postgres).
-		Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Where(`id`, `in`, robot[`form_ids`]).
-		Select()
-	if err != nil {
-		return err
-	}
-	for _, form := range forms {
-		if functionToolCall.Function.Name == form[`name`] {
-			entryValues := make(map[string]any)
-			err := DecodeFormJSON(functionToolCall.Function.Arguments, &entryValues)
-			if err != nil {
-				return err
-			}
-			err = SaveFormEntry(adminUserId, cast.ToInt(form[`id`]), 0, entryValues)
-			if err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }

@@ -161,6 +161,13 @@ Feel free to contact us for help or to provide suggestions to improve ChatWiki. 
 ---
 For the complete changelog, please click 👉️👉️[UpdateLog.md](./UpdateLog.md)
 
+**2026/12/18**
+
+1.Added support for rate limiting by IP address<br/>
+2.Restyled the right-aligned type labels in the redesigned robot selector<br/>
+3.Removed direct data table management from chatbots. Importing an older `.csl` file no longer restores direct links between chatbots and data tables. To work with data tables, use data table nodes in a linked workflow<br/>
+4.Added a Goods Library tab and shortcut for Agents in the redesigned interface<br/>
+
 **2026/12/11**
 
 1.Cached conversation variable settings to keep the dialog from reopening repeatedly<br/>
@@ -179,18 +186,6 @@ For the complete changelog, please click 👉️👉️[UpdateLog.md](./UpdateLo
 7.[STD] Cloud Edition Analytics now supports exporting all statistics<br/>
 8.Data table rows now store their values in JSONB<br/>
 9.Fixed the XLSX file format for data table import failure details<br/>
-
-**2026/11/27**
-
-1.Optimized the K value in the BM25 division algorithm to align the BM25 relevant/irrelevant cutoff with the vector
-search cutoff<br/>
-2.Fixed workflow HTTP request nodes throwing errors when a JsonBody variable placeholder value contains special
-characters that need escaping<br/>
-3.[STD] The API now returns an extra flag field when human handoff is triggered outside handoff hours<br/>
-4.Added support for configuring a dedicated Runner container instance for Agent command execution<br/>
-5.Added a multimodal filter switch to the chatbot knowledge base only mode<br/>
-6.Added a system-level prompt injection guard to Agent bots<br/>
-7.Added a script for setting ACL permissions on the runtime directory<br/>
 
 ## License
 

@@ -1,6 +1,6 @@
 <template>
-  <div class="goods-library-page">
-    <PageTabs class="mb-16" :tabs="pageTabs" :active="route.path" />
+  <div class="goods-library-page" :class="{ 'is-embedded': props.embedded }">
+    <PageTabs v-if="!props.embedded" class="mb-16" :tabs="pageTabs" :active="route.path" />
 
     <div class="goods-library-body">
       <aside class="sidebar-panel">
@@ -100,6 +100,12 @@ import {
 
 const { t } = useI18n('views.library.goods-library.index')
 const route = useRoute()
+const props = defineProps({
+  embedded: {
+    type: Boolean,
+    default: false
+  }
+})
 
 const pageTabs = computed(() => [
   { title: t('page_tabs.library'), path: '/library/list' },
@@ -812,6 +818,16 @@ onMounted(() => {
     flex: 1;
     background: #fff;
     overflow: hidden;
+  }
+
+  &.is-embedded {
+    height: calc(100vh - 156px);
+    min-height: 480px;
+    padding-bottom: 0;
+
+    .main-panel {
+      padding-right: 0;
+    }
   }
 }
 </style>
