@@ -2,7 +2,7 @@
   <section class="function-page">
     <CustomerPageHeader :title="pane === 'logs' ? t('invoke_logs') : pane === 'rate' ? t('rate_limit') : pane === 'e2b' ? t('e2b_settings') : t('function_center')" :back="pane !== 'home'" :back-label="t('back')" @back="pane = 'home'" />
     <div class="content" :class="{ 'home-content': pane === 'home' }">
-      <div v-show="pane === 'rate'" class="rate-pane"><RateLimit ref="rateLimit" :robot-key="robotKey" embedded @status-change="rateStatus = $event" /></div>
+      <div v-show="pane === 'rate'" class="rate-pane"><RateLimit :robot-key="robotKey" embedded @status-change="rateError = $event.error" /></div>
       <div v-if="isAgent" v-show="pane === 'e2b'" class="rate-pane"><E2bSetting ref="e2b" @status-change="e2bStatus = $event" /></div>
       <InvokeLogs v-if="!isAgent && pane === 'logs' && selected" :key="selected.id" :robot-id="selected.id" :robot-key="selected.robot_key" />
       <div v-else-if="pane === 'home'" class="function-home">
@@ -13,12 +13,11 @@
           </a-dropdown>
         </div>
         <a-alert v-if="error" type="error" :message="error" show-icon><template #action><a @click="load">{{ t('retry') }}</a></template></a-alert>
-        <a-alert v-if="rateStatus.error" class="rate-error" type="error" :message="rateStatus.error" show-icon><template #action><a @click="pane = 'rate'">{{ t('view') }}</a></template></a-alert>
+        <a-alert v-if="rateError" class="rate-error" type="error" :message="rateError" show-icon><template #action><a @click="pane = 'rate'">{{ t('view') }}</a></template></a-alert>
         <a-alert v-if="isAgent && e2bStatus.error" type="error" :message="e2bStatus.error" show-icon><template #action><a @click="e2b?.reload()">{{ t('retry') }}</a></template></a-alert>
         <a-spin :spinning="loading">
           <div class="cards">
             <article class="function-card rate-card" role="button" tabindex="0" @click="pane = 'rate'" @keydown.enter.self="pane = 'rate'" @keydown.space.self.prevent="pane = 'rate'">
-              <div class="card-controls" @click.stop @keydown.stop><a-switch :checked="rateStatus.enabled" :loading="rateStatus.loading" :disabled="!rateStatus.ready || rateStatus.loading" :aria-label="t('rate_limit')" @change="toggleRate" /></div>
               <span class="feature-icon rate-icon"><img :src="icons.rate" alt="" /></span>
               <h3>{{ t('rate_limit') }}</h3><p :title="t('rate_limit_desc')">{{ t('rate_limit_desc') }}</p>
             </article>
@@ -103,8 +102,7 @@ const error = ref('')
 const creator = ref(null)
 const importer = ref(null)
 const exporter = ref(null)
-const rateLimit = ref(null)
-const rateStatus = ref({ ready: false, loading: true, enabled: false, error: '' })
+const rateError = ref('')
 const linkingId = ref('')
 const editingId = ref('')
 const openWorkflowMenuId = ref('')
@@ -130,10 +128,6 @@ function openWorkflow(item, showTips = false) {
 }
 function created(item) { if (!alive) return; void load(); openWorkflow(item, true) }
 function imported(item) { if (!alive) return; void load(); openWorkflow(item) }
-async function toggleRate(checked) {
-  const success = await rateLimit.value?.setEnabled(checked)
-  if (alive && !success) pane.value = 'rate'
-}
 async function toggleWorkflow(item, checked) {
   if (!alive || linkingId.value || loading.value) return
   linkingId.value = String(item.id)

@@ -41,6 +41,7 @@
   "desc_agent_edit_file": "Allow the model to edit local files. Enable with caution.",
   "title_goods_recommend": "Recommend Products from Catalog",
   "desc_goods_recommend": "When a user shows intent to purchase or learn about a product, the agent summarizes the user's intent and queries the product catalog to provide recommendations.",
+  "btn_go_goods_library": "Go to Goods Library",
   "btn_recommend_scope": "Scope",
   "title_scope_modal": "Recommendation Scope",
   "radio_scope_all": "All Products",

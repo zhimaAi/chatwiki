@@ -262,7 +262,10 @@
               <span class="skill-title">{{ t('title_goods_recommend') }}</span>
               <span class="skill-tag tool">{{ t('tag_tool') }}</span>
             </div>
-            <div class="skill-desc">{{ t('desc_goods_recommend') }}</div>
+            <div class="skill-desc">
+              {{ t('desc_goods_recommend') }}
+              <span class="go-goods-library-link" @click="handleGoGoodsLibrary">{{ t('btn_go_goods_library') }}</span>
+            </div>
           </div>
           <div class="skill-status-text-group" :class="{ inactive: !goodsRecommendEnabled }">
             <span class="skill-status-dot"></span>
@@ -398,6 +401,7 @@
 
 <script setup>
 import { computed, createVNode, nextTick, reactive, ref, toRaw, watch, watchEffect } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { storeToRefs } from 'pinia'
 import {
@@ -409,6 +413,8 @@ import {
 import { message, Modal } from 'ant-design-vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import { useClawbotStore } from '@/stores/modules/clawbot'
+import { isCustomerServiceClawbotRoute } from '@/utils/clawbot-layout'
+import { getClawbotLocation } from '@/views/clawbot/navigation'
 import { getRobotList, relationWorkFlow } from '@/api/robot'
 import { getLibraryList } from '@/api/library'
 import { getSpecifyAbilityConfig } from '@/api/explore/index.js'
@@ -437,6 +443,8 @@ const props = defineProps({
 
 const emit = defineEmits(['close'])
 
+const route = useRoute()
+const router = useRouter()
 const clawbotStore = useClawbotStore()
 const { robotInfo, currentAssistant } = storeToRefs(clawbotStore)
 const { updateClawbotConf, fetchRobotInfo } = clawbotStore
@@ -465,6 +473,15 @@ const uploadModalOpen = ref(false)
 // 商品库推荐
 const goodsSwitchLoading = ref(false)
 const scopeModalVisible = ref(false)
+
+const handleGoGoodsLibrary = () => {
+  emit('close')
+  if (isCustomerServiceClawbotRoute(route)) {
+    router.push(getClawbotLocation(route, 'knowledge', { ...route.query, tab: 'goods' }))
+    return
+  }
+  router.push('/library/goods-library')
+}
 
 const libraryList = ref([])
 const librarySelectAlertRef = ref(null)
@@ -1232,6 +1249,13 @@ const formatDate = (time) => {
   word-break: break-word;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
+}
+
+.go-goods-library-link {
+  color: #2475fc;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
 }
 
 .skill-status-text-group {

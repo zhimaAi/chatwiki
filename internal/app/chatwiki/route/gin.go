@@ -309,6 +309,7 @@ func init() {
 	noAuthFuns(Route[http.MethodGet], `/manage/getAnswerSource`, manage.GetAnswerSource)
 	/*chat API*/
 	noAuthFuns(Route[http.MethodGet], `/chat/getWsUrl`, business.GetWsUrl)
+	noAuthFuns(Route[http.MethodGet], `/chat/client_ip`, business.GetClientIP)
 	noAuthFuns(Route[http.MethodGet], `/chat/isOnLine`, business.IsOnLine)
 	noAuthFuns(Route[http.MethodPost], `/chat/message`, business.ChatMessage)
 	noAuthFuns(Route[http.MethodPost], `/chat/message/addFeedback`, business.AddChatMessageFeedback)

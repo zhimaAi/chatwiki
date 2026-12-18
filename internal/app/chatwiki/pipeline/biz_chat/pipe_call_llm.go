@@ -8,7 +8,6 @@ import (
 	"chatwiki/internal/app/chatwiki/work_flow"
 	"chatwiki/internal/pkg/lib_define"
 	"chatwiki/internal/pkg/pipeline"
-	"strings"
 	"time"
 
 	"github.com/gin-contrib/sse"
@@ -42,15 +41,6 @@ func BuildOpenApiContent(in *ChatInParam, out *ChatOutParam) pipeline.PipeResult
 func BuildFunctionTools(in *ChatInParam, out *ChatOutParam) pipeline.PipeResult {
 	if cast.ToInt(in.params.Robot[`application_type`]) == define.ApplicationTypeClaw {
 		return pipeline.PipeContinue
-	}
-	if len(in.params.Robot[`form_ids`]) > 0 {
-		formIdList := strings.Split(in.params.Robot[`form_ids`], `,`)
-		out.functionTools, out.Error = common.BuildFunctionTools(formIdList, in.params.AdminUserId)
-		if out.Error != nil {
-			in.exitChat = true // exit flag
-			in.Stream(sse.Event{Event: `error`, Data: out.Error.Error()})
-			return pipeline.PipeStop
-		}
 	}
 	// chat bot supports related workflow
 	var workFlowFuncCall []chat.Tool

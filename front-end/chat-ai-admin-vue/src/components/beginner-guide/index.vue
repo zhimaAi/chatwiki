@@ -227,7 +227,6 @@ const formState = reactive({
   robot_key: void 0,
   openid: '1',
   question: '你好',
-  form_ids: '',
   dialogue_id: 0,
   global: ''
 })

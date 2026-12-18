@@ -40,9 +40,6 @@
         <div class="setting-box" v-if="!isWorkflowRobot">
           <Skill :robotList="workFlowRobotList" />
         </div>
-        <div class="setting-box" v-if="!isWorkflowRobot">
-          <DataBase />
-        </div>
         <div class="setting-box">
           <LanguageSetting />
         </div>
@@ -103,7 +100,6 @@ import { createSaveQueue } from '@/views/customer-service/config-session'
 import SystemPromptWords from './components/system-prompt-words.vue'
 import ModelSettings from './components/model-settings.vue'
 import AssociatedKnowledgeBase from './components/associated-knowledge-base/index.vue'
-import DataBase from './components/data-base/index.vue'
 import ProblemOptimization from './components/problem-optimization.vue'
 import SuggestedIssues from './components/suggested-issues.vue'
 import SensitiveWords from './components/sensitive-words.vue'

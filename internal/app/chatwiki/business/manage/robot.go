@@ -365,7 +365,6 @@ func SaveRobot(c *gin.Context) {
 	prompt := strings.TrimSpace(c.PostForm(`prompt`))
 	promptStruct := strings.TrimSpace(c.DefaultPostForm(`prompt_struct`, common.GetDefaultPromptStruct(common.GetLang(c))))
 	libraryIds := strings.TrimSpace(c.PostForm(`library_ids`))
-	formIds := strings.TrimSpace(c.PostForm(`form_ids`))
 	welcomes := strings.TrimSpace(c.PostForm(`welcomes`))
 	modelConfigId := cast.ToInt(c.PostForm(`model_config_id`))
 	useModel := strings.TrimSpace(c.PostForm(`use_model`))
@@ -675,31 +674,6 @@ func SaveRobot(c *gin.Context) {
 		}
 	}
 
-	//check form
-	if len(formIds) > 0 {
-		//Check func-call capability
-		if err = common.CheckSupportFuncCall(common.GetLang(c), userId, modelConfigId, useModel); err != nil {
-			c.String(http.StatusOK, lib_web.FmtJson(nil, err))
-			return
-		}
-		if !common.CheckIds(formIds) {
-			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `form_ids_err`))))
-			return
-		}
-		var validFormIds []string
-		for _, formId := range strings.Split(formIds, `,`) {
-			info, err := common.GetFormInfo(cast.ToInt(formId), userId)
-			if err != nil {
-				logs.Error(err.Error())
-				c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-				return
-			}
-			if len(info) != 0 {
-				validFormIds = append(validFormIds, formId)
-			}
-		}
-		formIds = strings.Join(validFormIds, `,`)
-	}
 	//check rerank config
 	rerankStatus := cast.ToInt(c.PostForm(`rerank_status`))
 	rerankModelConfigId := cast.ToInt(c.PostForm(`rerank_model_config_id`))
@@ -758,7 +732,6 @@ func SaveRobot(c *gin.Context) {
 		`prompt`:                                 prompt,
 		`prompt_struct`:                          promptStruct,
 		`library_ids`:                            libraryIds,
-		`form_ids`:                               formIds,
 		`welcomes`:                               welcomes,
 		`model_config_id`:                        modelConfigId,
 		`use_model`:                              useModel,
@@ -836,9 +809,9 @@ func SaveRobot(c *gin.Context) {
 	}
 
 	if id > 0 {
-		// linked libraries (including linked forms) bypass the draft and take effect immediately
+		// linked libraries bypass the draft and take effect immediately
 		relationData := msql.Datas{`update_time`: data[`update_time`]}
-		for _, key := range []string{`library_ids`, `form_ids`} {
+		for _, key := range []string{`library_ids`} {
 			if val, ok := data[key]; ok {
 				relationData[key] = val
 				delete(data, key)

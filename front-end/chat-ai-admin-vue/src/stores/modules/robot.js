@@ -102,7 +102,6 @@ export const useRobotStore = defineStore('robot', () => {
     prompt_struct_default: {},
     prompt_type: 1,
     library_ids: '',
-    form_ids: '',
     work_flow_ids: '',
     welcomes: {
       content: '',
@@ -249,7 +248,6 @@ export const useRobotStore = defineStore('robot', () => {
     robotInfo.prompt_struct_default = prompt_struct_default
     robotInfo.prompt_type = +data.prompt_type
     robotInfo.library_ids = data.library_ids || ''
-    robotInfo.form_ids = data.form_ids || ''
     robotInfo.work_flow_ids = data.work_flow_ids || ''
     robotInfo.welcomes = welcomes
     robotInfo.unknown_question_prompt = unknown_question_prompt

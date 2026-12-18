@@ -47,6 +47,7 @@ type ChatBaseParam struct {
 	AppType        string
 	AppInfo        msql.Params
 	Openid         string
+	ClientIP       string `json:"-"`
 	AdminUserId    int
 	Robot          msql.Params
 	Customer       msql.Params

@@ -31,6 +31,11 @@ import (
 	"github.com/zhimaAi/llm_adaptor/v2/chat"
 )
 
+func GetClientIP(c *gin.Context) {
+	c.Header(`Cache-Control`, `no-store`)
+	common.FmtOk(c, gin.H{`ip`: c.ClientIP()})
+}
+
 func GetWsUrl(c *gin.Context) {
 	openid := strings.TrimSpace(c.Query(`openid`))
 	if !common.IsChatOpenid(openid) {

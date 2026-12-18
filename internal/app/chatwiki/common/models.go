@@ -1024,16 +1024,6 @@ func (h *ModelCallHandler) requestChatStreamWithState(
 
 	providerResponse := accumulator.Response()
 	totalResponse := NewChatResponse(providerResponse)
-	var functionToolCall chat.ToolCall
-	if len(totalResponse.ToolCalls()) > 0 {
-		functionToolCall = totalResponse.ToolCalls()[0]
-	}
-	if h.CheckFunctionArguments(functionToolCall, functionTools) && len(totalResponse.Result()) == 0 {
-		totalResponse.SetResult(`OK`)
-		totalResponse.IsValidFunctionCall = true
-		sendOrAbort(ctx, chanStream, sse.Event{Event: `sending`, Data: totalResponse.Result()})
-		streamed = true
-	}
 
 	//go func() {
 	library := msql.Params{}
@@ -1045,50 +1035,8 @@ func (h *ModelCallHandler) requestChatStreamWithState(
 		logs.Error(err.Error())
 	}
 	//}()
-	if len(functionToolCall.Function.Name) > 0 && len(functionToolCall.Function.Arguments) > 0 {
-		go func(adminUserId, robotId int, functionToolCall chat.ToolCall) {
-			err := SaveFormData(adminUserId, robotId, functionToolCall)
-			if err != nil {
-				logs.Error(err.Error())
-			}
-		}(adminUserId, cast.ToInt(robot[`id`]), functionToolCall)
-	}
 
 	return totalResponse, requestTime, streamed, ModelErrNone, nil
-}
-
-func (h *ModelCallHandler) CheckFunctionArguments(functionToolCall chat.ToolCall, functionTools []chat.Tool) bool {
-	if functionToolCall.Function.Name == `` && functionToolCall.Function.Arguments == `` {
-		return false // no functiontoolcall was returned
-	}
-	for _, functionTool := range functionTools {
-		arguments := make(map[string]any)
-		err := json.Unmarshal([]byte(functionToolCall.Function.Arguments), &arguments)
-		if err != nil {
-			logs.Error(err.Error())
-			break
-		}
-		if functionTool.Function.Name == functionToolCall.Function.Name {
-			var parameters struct {
-				Required []string `json:"required"`
-			}
-			if err := json.Unmarshal(functionTool.Function.Parameters, &parameters); err != nil {
-				logs.Error(err.Error())
-				continue
-			}
-			allRequired := true
-			for _, requiredArgument := range parameters.Required {
-				if _, ok := arguments[requiredArgument]; !ok {
-					allRequired = false
-					break
-				}
-			}
-			if allRequired {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (h *ModelCallHandler) chatRequest(messages []chat.Message, functionTools []chat.Tool, temperature float32, maxToken int, reasoningEffort chat.ReasoningEffort) *chat.CreateRequest {
@@ -1125,7 +1073,6 @@ func (h *ModelCallHandler) RequestChat(
 		messages = convertUnsupportedQuestionParts(messages, h.CurModelMap[Llm].ModelInputSupport)
 	}
 	req := h.chatRequest(messages, functionTools, temperature, maxToken, reasoningEffort)
-	var functionToolCall chat.ToolCall
 	requestStartTime := time.Now()
 	providerResponse, err := h.Client.Chat.Create(ctx, req)
 	if err != nil {
@@ -1133,28 +1080,13 @@ func (h *ModelCallHandler) RequestChat(
 		return ChatResponse{}, 0, err
 	}
 	resp := NewChatResponse(providerResponse)
-	if len(resp.ToolCalls()) > 0 {
-		functionToolCall = resp.ToolCalls()[0]
-	}
 	requestTime := time.Since(requestStartTime).Milliseconds()
-	if h.CheckFunctionArguments(functionToolCall, functionTools) && len(resp.Result()) == 0 {
-		resp.SetResult(`OK`)
-		resp.IsValidFunctionCall = true
-	}
 	//go func() {
 	err = LlmLogRequest(lang, Llm, adminUserId, openid, robot, msql.Params{}, h.config, appType, msql.Params{}, h.LogModel, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, req, providerResponse, modelUsageUUID(ctx))
 	if err != nil {
 		logs.Error(err.Error())
 	}
 	//}()
-	if len(functionToolCall.Function.Name) > 0 && len(functionToolCall.Function.Arguments) > 0 {
-		go func(adminUserId, robotId int, functionToolCall chat.ToolCall) {
-			err := SaveFormData(adminUserId, robotId, functionToolCall)
-			if err != nil {
-				logs.Error(err.Error())
-			}
-		}(adminUserId, cast.ToInt(robot[`id`]), functionToolCall)
-	}
 
 	return resp, requestTime, nil
 }

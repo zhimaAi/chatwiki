@@ -80,7 +80,6 @@ ProcessTimeline + 最终正文
 | `robot_key` | 当前机器人标识 |
 | `openid` | 当前访客标识 |
 | `question` | 用户发送的消息 |
-| `form_ids` | 当前机器人配置的表单 ID |
 | `dialogue_id` | 当前对话 ID，新对话为 `0` |
 | `global` | 调用方传入的全局参数 |
 | `is_draft` | 固定为 `1`，使用配置草稿调试 |

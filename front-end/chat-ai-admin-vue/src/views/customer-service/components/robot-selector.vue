@@ -34,7 +34,7 @@
                           <span v-if="Number(option.applicationType) === 2" class="agent-label">Agent</span>
                         </span>
                         <span class="robot-name">{{ option.name }}</span>
-                        <span class="robot-type" :class="{ agent: Number(option.applicationType) === 2 }">{{ t(Number(option.applicationType) === 2 ? 'type_agent' : 'type_chat_robot') }}</span>
+                        <span class="robot-row-type">{{ t(Number(option.applicationType) === 2 ? 'type_agent' : 'type_robot') }}</span>
                       </button>
                     </div>
                     <template #content>
@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
 .agent-label { position: absolute; bottom: -5px; left: 0; width: 100%; border-radius: 3px; background: #f3e8ff; color: #722ed1; font-size: 9px; line-height: 12px; text-align: center; }
 .robot-avatar { flex-shrink: 0; width: 24px; height: 24px; border-radius: 6px; object-fit: cover; }
 .robot-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 22px; }
-.robot-row-select .robot-type { flex-shrink: 0; }
+.robot-row-type { flex-shrink: 0; margin-left: auto; color: #ababab; font-size: 12px; line-height: 20px; white-space: nowrap; }
 .drag-btn {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px;
   padding: 0; border: 0; border-radius: 4px; background: transparent; cursor: grab; touch-action: none;

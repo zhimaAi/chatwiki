@@ -398,7 +398,6 @@ const onSendMesage = async () => {
       robot_key: robot.value.robot_key,
       openid: robot.value.openid,
       question: message.value,
-      form_ids: robot.value.form_ids,
       dialogue_id: dialogue_id.value,
       ...draftParams.value
     })

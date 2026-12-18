@@ -10,7 +10,6 @@ import (
 
 type ChatResponse struct {
 	chat.CreateResponse
-	IsValidFunctionCall bool `json:"is_valid_function_call"`
 }
 
 func NewChatResponse(response *chat.CreateResponse) ChatResponse {

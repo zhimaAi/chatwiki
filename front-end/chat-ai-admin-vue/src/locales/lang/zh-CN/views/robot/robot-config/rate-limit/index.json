@@ -1,11 +1,16 @@
 {
   "title": "限流设置",
-  "config_title": "限流设置",
+  "config_title": "用户限流配置",
+  "ip_config_title": "IP限流配置",
   "trigger_action": "触发限流后处理",
   "action_no_reply": "不回复",
   "action_reply_content": "回复指定文案",
   "reply_placeholder": "请输入限流提示文案，例如：您发送消息太频繁，请稍后再试",
   "save_config": "保存配置",
+  "unsaved_changes_title": "有未保存的修改",
+  "unsaved_changes_message": "切换标签页会丢弃当前未保存的修改。",
+  "discard_and_switch": "丢弃并切换",
+  "stay_on_tab": "留在当前页",
   "retry": "重试",
   "msg_missing_robot_key": "缺少机器人标识，无法获取限流配置",
   "msg_load_failed": "限流配置获取失败，请稍后重试",
@@ -16,13 +21,17 @@
   "five_minute": {
     "title": "5分钟限流",
     "desc": "限制每个用户每5分钟可发送的消息数",
+    "desc_ip": "限制每个IP每5分钟可发送的消息数",
     "limit_label": "每5分钟消息上限",
-    "limit_help": "每个用户每5分钟最多可发送的消息条数"
+    "limit_help": "每个用户每5分钟最多可发送的消息条数",
+    "limit_help_ip": "每个IP每5分钟最多可发送的消息条数"
   },
   "daily": {
     "title": "天级限流",
     "desc": "限制每个用户每天可发送的消息数",
+    "desc_ip": "限制每个IP每天可发送的消息数",
     "limit_label": "每天消息上限",
-    "limit_help": "每个用户每天最多可发送的消息条数"
+    "limit_help": "每个用户每天最多可发送的消息条数",
+    "limit_help_ip": "每个IP每天最多可发送的消息条数"
   }
 }

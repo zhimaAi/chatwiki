@@ -359,7 +359,6 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
       robot_key: robot.value.robot_key,
       openid: robot.value.openid,
       question: data.message,
-      form_ids: robot.value.form_ids,
       dialogue_id: dialogue_id.value,
       global: data.global,
       is_draft: 1
