@@ -25,7 +25,7 @@ export function createRobotChatSession(options = {}) {
 
   let mySSE = null
   let chatRequestSeq = 0
-  const isDraft = ref(false)
+  let preview = {}
   let sessionVersion = 0
   let streamVersion = 0
 
@@ -74,7 +74,7 @@ export function createRobotChatSession(options = {}) {
     chatRequestSeq += 1
     sessionVersion++
     stopMessage()
-    isDraft.value = false
+    preview = {}
     messageList.value = []
     // 重置聊天记录是否加载完成的状态
     chatMessageLoadCompleted.value = false
@@ -103,7 +103,7 @@ export function createRobotChatSession(options = {}) {
   const isNewChat = ref(false)
   const createChat = async (data) => {
     const currentChatRequestSeq = ++chatRequestSeq
-    isDraft.value = Number(data.is_draft) === 1
+    preview = data.preview || (Number(data.is_draft) === 1 ? { is_draft: 1 } : {})
     // 配置预览保存后重新读取变量规则，保留已有消息和会话连接。
     const refreshOnly = Boolean(data.refreshOnly)
     const version = refreshOnly ? sessionVersion : ++sessionVersion
@@ -147,7 +147,7 @@ export function createRobotChatSession(options = {}) {
       is_background: data.is_background || undefined,
       dialogue_id: dialogue_id.value,
       ...(options.isolatedIM && !Number(dialogue_id.value) ? { use_new_dialogue: 1 } : {}),
-      ...(isDraft.value ? { is_draft: 1 } : {})
+      ...preview
     }, options.isolatedIM ? { cancelToken: false } : {})
 
     if (version !== sessionVersion || currentChatRequestSeq !== chatRequestSeq) return null
@@ -200,6 +200,10 @@ export function createRobotChatSession(options = {}) {
         // 连接im
         void im.connect(openid.value).catch(() => {})
         im.on('message', onImMessage)
+      } else if (options.isolatedIM && !Number(dialogue_id.value) && messageList.value.every(item => item.isWelcome)) {
+        // Replace only the synthetic greeting of an unused preview, not conversation history.
+        messageList.value = []
+        if (robotInfo.welcomes) insertWelcomeMsg(res.data.message)
       }
 
       return res
@@ -472,6 +476,7 @@ export function createRobotChatSession(options = {}) {
       is_stopped: false,
       voice_content: [],
     }
+    const requestPreview = preview
     let params = {
       robot_key: robot.robot_key,
       openid: robot.openid,
@@ -480,7 +485,7 @@ export function createRobotChatSession(options = {}) {
       // library_ids: robot.library_ids,
       dialogue_id: dialogue_id.value,
       global: data.global,
-      ...(isDraft.value ? { is_draft: 1 } : {})
+      ...requestPreview
     }
 
     if (options.isolatedIM) {
@@ -611,7 +616,7 @@ export function createRobotChatSession(options = {}) {
             robot_key: robot.robot_key,
             openid: robot.openid,
             dialogue_id: dialogue_id.value,
-            ...(isDraft.value ? { is_draft: 1 } : {})
+            ...requestPreview
           }).then((res) => {
             if (version === streamVersion) updateAiMessage('guess_you_want', res.data || [], aiMsg.uid)
           })
@@ -652,7 +657,7 @@ export function createRobotChatSession(options = {}) {
         dialogue_id: dialogue_id.value,
         chat_prompt_variables: JSON.stringify(values),
         session_id: sessionId,
-        ...(options.isolatedIM && isDraft.value ? { is_draft: 1 } : {})
+        ...(options.isolatedIM ? preview : {})
       })
     }
     if (version !== sessionVersion) return options.isolatedIM ? null : response
@@ -858,7 +863,7 @@ export function createRobotChatSession(options = {}) {
 
   function $reset() {
     chatRequestSeq += 1
-    isDraft.value = false
+    preview = {}
     sessionVersion++
     stopMessage()
     // 关闭im

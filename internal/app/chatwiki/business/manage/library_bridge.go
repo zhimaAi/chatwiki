@@ -11,15 +11,22 @@ import (
 	"fmt"
 	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/lib/pq"
 	"github.com/spf13/cast"
 	"github.com/zhimaAi/go_tools/logs"
 	"github.com/zhimaAi/go_tools/msql"
 	"github.com/zhimaAi/go_tools/tool"
 )
+
+func ParseLibraryType(raw string, allowed []int) (int, bool) {
+	typ, err := strconv.Atoi(raw)
+	return typ, err == nil && tool.InArrayInt(typ, allowed)
+}
 
 type BridgeLibraryListReq struct {
 	Type         string `form:"type"`
@@ -46,29 +53,27 @@ func BridgeGetLibraryList(adminUserId, userId int, lang string, req *BridgeLibra
 	if len(libraryName) > 0 {
 		m.Where(`library_name`, `like`, libraryName)
 	}
-	typ := cast.ToString(req.Type)
-	showOpenDocs := cast.ToInt(req.ShowOpenDocs)
-
-	hasEnabledOfficialAccount, err := common.CheckHasEnabledOfficialAccount(adminUserId)
-	if err != nil {
-		logs.Error(err.Error())
-		return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
-	}
-
-	if typ == "" {
-		if hasEnabledOfficialAccount {
-			typ = fmt.Sprintf(`%v,%v,%v`, define.GeneralLibraryType, define.QALibraryType, define.OfficialLibraryType)
-		} else {
-			typ = fmt.Sprintf(`%v,%v`, define.GeneralLibraryType, define.QALibraryType)
+	types := []int{define.GeneralLibraryType, define.QALibraryType}
+	if req.Type != "" {
+		typ, ok := ParseLibraryType(req.Type, define.LibraryTypes[:])
+		if !ok {
+			return nil, -1, errors.New(i18n.Show(lang, `param_invalid`, `type`))
 		}
-	} else if !tool.InArrayInt(cast.ToInt(typ), define.LibraryTypes[:]) {
-		return nil, -1, errors.New(i18n.Show(lang, `param_invalid`, `type`))
-	}
-
-	if showOpenDocs == define.SwitchOn {
-		m.Where(fmt.Sprintf(`(type in (%v) or (type=%v and use_model_switch = %v))`, typ, define.OpenLibraryType, define.SwitchOn))
+		types = []int{typ}
 	} else {
-		m.Where(`type`, `in`, cast.ToString(typ))
+		enabled, err := common.CheckHasEnabledOfficialAccount(adminUserId)
+		if err != nil {
+			logs.Error(err.Error())
+			return nil, -1, errors.New(i18n.Show(lang, `sys_err`))
+		}
+		if enabled {
+			types = append(types, define.OfficialLibraryType)
+		}
+	}
+	if cast.ToInt(req.ShowOpenDocs) == define.SwitchOn {
+		m.WhereRaw(`(type = ANY($1::int[]) OR (type=$2 AND use_model_switch=$3))`, pq.Array(types), define.OpenLibraryType, define.SwitchOn)
+	} else {
+		m.WhereRaw(`type = ANY($1::int[])`, pq.Array(types))
 	}
 	if userId <= 0 {
 		return nil, http.StatusUnauthorized, errors.New(i18n.Show(lang, `user_no_login`))
@@ -86,7 +91,7 @@ func BridgeGetLibraryList(adminUserId, userId int, lang string, req *BridgeLibra
 	if len(userInfo) == 0 {
 		return nil, http.StatusUnauthorized, errors.New(i18n.Show(lang, `user_no_login`))
 	}
-	if cast.ToInt(typ) != define.OpenLibraryType {
+	if len(types) != 1 || types[0] != define.OpenLibraryType {
 		// managedLibraryIdList := GetUserManagedData(userId, `managed_library_list`)
 		if !tool.InArrayInt(cast.ToInt(userInfo[`role_type`]), []int{define.RoleTypeRoot}) {
 			managedLibraryIdList := []string{`0`}
@@ -168,8 +173,7 @@ func BridgeGetChatClawLibraryList(adminUserId, userId int, lang string, req *Bri
 		return nil, -1, errors.New(i18n.Show(lang, `param_invalid`, `only_open`))
 	}
 	if req.Type != `` {
-		t := cast.ToInt(req.Type)
-		if !tool.InArrayInt(t, []int{define.GeneralLibraryType, define.QALibraryType, define.OfficialLibraryType}) {
+		if _, ok := ParseLibraryType(req.Type, []int{define.GeneralLibraryType, define.QALibraryType, define.OfficialLibraryType}); !ok {
 			return nil, -1, errors.New(i18n.Show(lang, `param_invalid`, `type`))
 		}
 	}

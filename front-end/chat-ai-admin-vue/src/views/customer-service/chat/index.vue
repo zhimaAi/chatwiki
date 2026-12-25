@@ -35,6 +35,11 @@
         <span>{{ t('waiting_robot') }}</span>
       </div>
       <template v-else>
+        <header class="chat-version-header">
+          <DraftActions :robot-info="customerServiceStore.robot" v-model:selection="selection" v-model:busy="versionBusy"
+            :saving="sendLock || chatLoading || promptOpen" :edits="editParams" :settings-route="Number(robot.application_type) === 2 ? 'customerAgentBasicSettings' : 'customerServiceBasicSettings'"
+            :refresh="refreshVersion" @saved="clearEdits" @permissions="canEditVersion = $event" />
+        </header>
         <div v-if="showVariableHeader" class="form-banner-top">
           <div class="title">{{ robotTestT('title_form_info') }}</div>
           <button class="edit-block" type="button" :disabled="sendLock || variablesLoading || chatLoading" @click="variableOpen = true">
@@ -83,15 +88,15 @@
               v-model:value="question"
               v-model:fileList="fileList"
               :loading="sendLock"
-              :modelLoading="settingsPending"
-              :modeId="robot.model_config_id"
-              :modeName="robot.use_model"
-              :showUpload="robot.question_multiple_switch == 1"
+              :configDisabled="!canEditVersion || versionBusy || sendLock"
+              :modeId="previewRobot.model_config_id"
+              :modeName="previewRobot.use_model"
+              :showUpload="previewRobot.question_multiple_switch == 1"
               :emptyMode="showEmptyState"
               @send="onSendMessage"
               @stop="chatStore.stopMessage"
               @changeModel="onChangeChatModel"
-              @openPrompt="promptOpen = true"
+              @openPrompt="canEditVersion && (promptOpen = true)"
               @openKnowledge="openCustomerKnowledge"
               @inputClick="openRequiredVariables"
             />
@@ -103,10 +108,10 @@
     </ConversationLayout>
     <PromptDialog
       :key="identityVersion"
-      :robot="customerServiceStore.robot"
+      :robot="previewRobot"
       :open="promptOpen"
       :robotKey="readyRobotKey"
-      :loading="settingsPending"
+      :apply-label="releaseT(selection ? 'use_edits' : 'save_draft')"
       @close="promptOpen = false"
       @save="onSavePrompt"
       @variablesLoaded="onVariablesLoaded"
@@ -144,6 +149,8 @@ import ScrollBottomBtn from '@/views/clawbot/chat/components/scroll-bottom-btn.v
 import MessageInput from './components/message-input.vue'
 import PromptDialog from './components/prompt-dialog.vue'
 import VariableModal from './components/variable-modal.vue'
+import DraftActions from '@/views/robot/robot-config/basic-config/components/draft-actions.vue'
+import { useRobotReleasePreview } from '@/views/robot/robot-config/basic-config/release-preview'
 
 // 页面只编排UI/滚动/正式配置与知识导航；机器人身份归基础Store，会话协议归客服聊天Store。
 const { t } = useI18n('views.customer-service.chat')
@@ -179,8 +186,15 @@ const chatListRef = ref(null)
 const messageListRef = ref(null)
 const reserveReplySpace = ref(false)
 const showScrollBottomButton = ref(false)
-const savingSettings = ref('')
-const settingsPending = computed(() => !!savingSettings.value)
+const { t: releaseT } = useI18n('views.robot.robot-config.basic-config.release')
+const { selection, previewRobot, previewParams, editParams, edit, clearEdits } = useRobotReleasePreview(() => robot.value)
+const versionBusy = ref(false)
+const canEditVersion = ref(false)
+const refreshVersion = (id, key) => {
+  const source = customerServiceStore.robot
+  if (!source || String(source.id) !== String(id) || source.robot_key !== key) return false
+  return customerServiceStore.refreshCurrentRobot(source).then(Boolean)
+}
 const libraryList = ref([])
 const wxLibraryEnabled = ref(false)
 let knowledgeRequestSequence = 0
@@ -249,18 +263,19 @@ const newChatParams = () => ({
   avatar: userStore.avatar || '',
   name: userStore.user_name || '',
   nickname: userStore.user_name || '',
-  dialogue_id: 0
+  dialogue_id: 0,
+  preview: previewParams.value
 })
 
 const openNewChat = async () => {
-  if (!robotReady.value || chatLoading.value) return
+  if (!robotReady.value || chatLoading.value || versionBusy.value) return
   chatStore.stopMessage()
   clearConversationUI()
   await chatStore.createChat(newChatParams())
 }
 
 const handleOpenChat = async (row) => {
-  if (!robotReady.value || chatLoading.value) return
+  if (!robotReady.value || chatLoading.value || versionBusy.value) return
   const id = row.dialogue_id ?? row.id
   if (!normalizeCustomerServiceQueryValue(id)) return
   if (String(id) === String(dialogue_id.value) && chatStatus.value === 'ready') return
@@ -269,7 +284,7 @@ const handleOpenChat = async (row) => {
   const version = sessionVersion.value
   const params = {
     robot_key: readyRobotKey.value, dialogue_id: id, openid: row.openid,
-    avatar: row.avatar, name: row.name, nickname: row.nickname, rel_user_id: row.rel_user_id
+    avatar: row.avatar, name: row.name, nickname: row.nickname, rel_user_id: row.rel_user_id, preview: previewParams.value
   }
   // openChat已加载首批历史，不能再次请求同一页。
   const response = await chatStore.openChat(params)
@@ -304,7 +319,7 @@ const scrollToBottom = () => {
 }
 
 const sendQuestion = async (text, files, consumeDraft) => {
-  if (!robotReady.value || chatStatus.value !== 'ready' || sendLock.value || settingsPending.value ||
+  if (!robotReady.value || chatStatus.value !== 'ready' || sendLock.value || versionBusy.value ||
     chatMessageLoading.value || variablesLoading.value) return
   if (!text && !files.length) {
     antMessage.warning(t('empty_message'))
@@ -318,12 +333,12 @@ const sendQuestion = async (text, files, consumeDraft) => {
     antMessage.warning(t('upload_pending'))
     return
   }
-  if (files.length && robot.value.question_multiple_switch != 1) {
+  if (files.length && previewRobot.value.question_multiple_switch != 1) {
     antMessage.warning(t('images_unavailable'))
     return
   }
   let content = text
-  if (robot.value.question_multiple_switch == 1) {
+  if (previewRobot.value.question_multiple_switch == 1) {
     const parts = text ? [{ type: 'text', uid: generateRandomId(16), text }] : []
     files.forEach((file) => parts.push({ uid: file.uid, type: 'image_url', image_url: { url: file.url } }))
     content = JSON.stringify(parts)
@@ -332,7 +347,7 @@ const sendQuestion = async (text, files, consumeDraft) => {
   const submittedDraftVersion = draftVersion
   const requestId = ++sendRequestSequence
   try {
-    const accepted = await chatStore.sendMessage({ message: content, checkQuestion: text, global: JSON.stringify({}), is_draft: 1 })
+    const accepted = await chatStore.sendMessage({ message: content, checkQuestion: text, global: JSON.stringify({}), preview: previewParams.value })
     if (!isCurrentSession(version) || requestId !== sendRequestSequence) return
     // 业务接纳才消费提交时草稿；用户在等待期间编辑/改附件则保留后来内容。
     if (accepted && consumeDraft && submittedDraftVersion === draftVersion) {
@@ -353,31 +368,14 @@ const onClickMsgMenu = (text) => {
   void sendQuestion(String(text || '').trim(), [], false)
 }
 
-const saveSettings = async (patch, kind) => {
-  if (!robotReady.value || settingsPending.value) return
-  const version = identityVersion.value
-  savingSettings.value = kind
-  try {
-    const result = await customerServiceStore.saveRobotSettings(patch)
-    if (!isCurrentIdentity(version)) return
-    if (kind === 'prompt') promptOpen.value = false
-    if (result.refreshed) antMessage.success(t('settings_saved'))
-    else antMessage.warning(t('settings_saved_refresh_failed'))
-  } catch {
-    if (isCurrentIdentity(version)) {
-      antMessage.error(t('error_settings_save'))
-    }
-  } finally {
-    if (isCurrentIdentity(version)) savingSettings.value = ''
-  }
-}
 const onChangeChatModel = (model) => {
-  if (!model) return
-  if (String(model.model_config_id) === String(robot.value.model_config_id) && model.name === robot.value.use_model) return
-  void saveSettings({ model_config_id: model.model_config_id, use_model: model.name || '' }, 'model')
+  if (!model || !canEditVersion.value || versionBusy.value || sendLock.value) return
+  edit({ model_config_id: model.model_config_id, use_model: model.name || '' })
 }
 const onSavePrompt = (patch) => {
-  void saveSettings(patch, 'prompt')
+  if (!canEditVersion.value || versionBusy.value) return
+  edit(patch)
+  promptOpen.value = false
 }
 
 const onVariablesLoaded = (list) => {
@@ -445,7 +443,6 @@ watch([
   identityVersion.value++
   knowledgeRequestSequence++
   clearConversationUI()
-  savingSettings.value = ''
   libraryList.value = []
   wxLibraryEnabled.value = false
   chatStore.$reset()
@@ -482,6 +479,8 @@ onBeforeUnmount(() => {
   background: var(--app-bg-container);
 }
 
+.chat-version-header { display: flex; justify-content: flex-end; align-self: stretch; padding: 8px 16px; border-bottom: 1px solid var(--app-border, #edf0f4); flex-shrink: 0; }
+
 .chat-main {
   flex: 1;
   display: flex;
@@ -493,22 +492,14 @@ onBeforeUnmount(() => {
 
   &.is-empty {
     align-items: center;
-    justify-content: center;
-    
     .chat-empty-state {
       flex: none;
-    }
-
-    .form-banner-top {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
+      margin-block-start: auto;
     }
 
     .chat-input-area {
       width: min(100%, 660px);
-      margin: 48px auto 110px;
+      margin: clamp(16px, 5vh, 48px) auto auto;
       padding: 0;
     }
   }

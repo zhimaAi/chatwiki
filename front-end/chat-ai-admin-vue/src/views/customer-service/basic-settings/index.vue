@@ -2,13 +2,17 @@
   <section class="basic-page">
     <CustomerPageHeader :title="t('basic_settings')">
       <a-tag v-if="context.saving.value" color="processing">{{ t('saving') }}</a-tag>
-      <template #extra><DraftActions :robot-info="context.robotInfo" :saving="context.saving.value" v-model:busy="context.draftBusy.value" :refresh="refreshAfterDraftAction" /></template>
+      <template #extra><DraftActions ref="draftActions" :robot-info="context.robotInfo" :saving="context.saving.value || previewChatBusy" v-model:busy="context.draftBusy.value" :refresh="refreshAfterDraftAction"
+        v-model:selection="selection" :edits="editParams" @saved="clearEdits" @permissions="canEditVersion = $event" /></template>
     </CustomerPageHeader>
     <div class="basic-columns" :class="{ resizing: isResizing }">
-      <div class="settings" :inert="context.draftBusy.value ? '' : null"><BasicConfig :key="configRevision" variant="workspace" /></div>
+      <div class="settings" :inert="context.draftBusy.value ? '' : null">
+        <BasicConfig :release-settings="releaseSettings" :key="configRevision" variant="workspace" @variables-changed="variableRevision++" />
+      </div>
       <div id="basic-settings-preview" class="preview" :style="{ width: `${previewWidth}px` }">
         <div class="preview-divider" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="basic-settings-preview" :aria-label="t('resize_preview')" :aria-valuemin="MIN_PREVIEW_WIDTH" :aria-valuemax="MAX_PREVIEW_WIDTH" :aria-valuenow="previewWidth" @pointerdown="startResize" @keydown="resizeWithKeyboard" @dblclick.prevent="previewWidth = DEFAULT_PREVIEW_WIDTH" />
-        <ChatPreview :reset-key="configRevision" />
+        <ChatPreview :key="context.robotInfo.robot_key" :revision="configRevision + variableRevision" :version-key="selection?.version.version_id"
+          :preview="previewParams" :robot-info="previewRobot" :disabled="context.draftBusy.value" @busy-change="previewChatBusy = $event" />
       </div>
     </div>
   </section>
@@ -21,17 +25,29 @@ import BasicConfig from '@/views/robot/robot-config/basic-config/index.vue'
 import ChatPreview from './chat-preview.vue'
 import CustomerPageHeader from '../components/page-header.vue'
 import DraftActions from '@/views/robot/robot-config/basic-config/components/draft-actions.vue'
+import { useRobotReleasePreview, useRobotReleaseSettings } from '@/views/robot/robot-config/basic-config/release-preview'
 import { useRobotStore } from '@/stores/modules/robot'
 const { t } = useI18n('views.customer-service.index')
 const context = inject('customerRobotContext')
+const preview = useRobotReleasePreview(() => context.robotInfo)
+const { selection, editParams, clearEdits, previewRobot, previewParams } = preview
+const canEditVersion = ref(false)
+const draftActions = ref(null)
+const releaseSettings = useRobotReleaseSettings(() => context.robotInfo, preview, draftActions, canEditVersion)
+const previewChatBusy = ref(false)
 const robotStore = useRobotStore()
 const configRevision = ref(0)
-async function refreshAfterDraftAction(id, key) {
+watch(selection, version => {
+  if (version) configRevision.value++
+})
+const variableRevision = ref(0)
+async function refreshAfterDraftAction(id, key, keepEditor) {
   if (String(context.robotInfo.id) !== String(id) || context.robotInfo.robot_key !== key) return false
   const response = await context.refreshRobot({ resetSaveError: true })
   if (!response) return false
-  configRevision.value++
+  if (!keepEditor) configRevision.value++
   robotStore.getRobotLists()
+  await robotStore.fetchChatVariables()
   return true
 }
 const MIN_PREVIEW_WIDTH = 360
@@ -99,10 +115,17 @@ onBeforeUnmount(() => stopResize?.())
 </script>
 <style lang="less" scoped>
 .basic-page { display: flex; flex: 1; min-width: 0; min-height: 0; margin: 8px 8px 8px 0; flex-direction: column; overflow: hidden; background: #fff; border-radius: 12px; }
+.basic-page :deep(.customer-page-header) { height: auto; min-height: 55px; flex-wrap: wrap; gap: 4px 16px; padding-block: 6px; }
+.basic-page :deep(.header-extra) { min-width: 0; max-width: 100%; }
 .basic-columns { display: flex; flex: 1; min-height: 0; }
 .settings { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .preview { position: relative; flex-shrink: 0; min-width: 360px; max-width: 460px; min-height: 0; border-left: 1px solid #e8e8e8; }
 .preview-divider { position: absolute; top: 0; bottom: 0; left: -4px; z-index: 1; width: 8px; cursor: col-resize; touch-action: none; outline: none; }
 .preview-divider::after { position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; content: ''; background: transparent; }
 .preview-divider:hover::after, .preview-divider:focus-visible::after, .resizing .preview-divider::after { background: var(--app-primary, #146ef5); }
+@media (max-width: 1080px) {
+  .basic-columns { flex-direction: column; }
+  .preview { flex: 0 0 min(38vh, 320px); width: 100% !important; min-width: 0; max-width: none; border-left: 0; border-top: 1px solid #e8e8e8; }
+  .preview-divider { display: none; }
+}
 </style>

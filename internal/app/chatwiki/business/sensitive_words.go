@@ -3,11 +3,13 @@
 package business
 
 import (
+	"net/http"
 	"strings"
 
 	"chatwiki/internal/app/chatwiki/common"
 	"chatwiki/internal/app/chatwiki/define"
 	"chatwiki/internal/pkg/lib_define"
+	"chatwiki/internal/pkg/lib_web"
 
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
@@ -17,6 +19,10 @@ import (
 
 func CheckChatRequestPermission(c *gin.Context) {
 	params := getChatRequestParam(c)
+	if version, draft := common.RobotPreviewSelection(c); params.Error != nil && (version != "" || draft) {
+		c.String(http.StatusOK, lib_web.FmtJson(nil, params.Error))
+		return
+	}
 	var externalConfigH5 map[string]any
 	from := strings.TrimSpace(c.PostForm(`from`))
 	if params.Error == nil {

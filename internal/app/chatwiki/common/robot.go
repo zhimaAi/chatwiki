@@ -104,13 +104,23 @@ type RobotMessagesCacheBuildHandler struct{ RobotKey string }
 func (h *RobotMessagesCacheBuildHandler) GetCacheKey() string {
 	return fmt.Sprintf(`chatwiki.robot_messages.%s`, h.RobotKey)
 }
-func SetRobotMessageCache(robotKey, question, messageId, conf string) error {
+func robotMessageCacheKey(robot msql.Params, question string) string {
+	r := RobotMessagesCacheBuildHandler{RobotKey: robot[`robot_key`]}
+	key := r.GetCacheKey()
+	if id := robot[`online_release_id`]; id != "" {
+		// A request that was already running during a release must not seed the new cache.
+		key += "." + id + "." + robot[`published_time`]
+	}
+	return key + "." + tool.MD5(strings.TrimSpace(question))
+}
+
+func SetRobotMessageCache(robot msql.Params, question, messageId string) error {
 	var (
 		expireTime  = 86400
 		err         error
 		cacheConfig = map[string]any{}
 	)
-	if err = tool.JsonDecode(conf, &cacheConfig); err != nil {
+	if err = tool.JsonDecode(robot[`cache_config`], &cacheConfig); err != nil {
 		logs.Error(err.Error())
 		return err
 	}
@@ -121,9 +131,7 @@ func SetRobotMessageCache(robotKey, question, messageId, conf string) error {
 		expireTime = cast.ToInt(cacheConfig[`valid_time`])
 	}
 
-	// Build cache key, containing MD5 of robotKey and question
-	r := RobotMessagesCacheBuildHandler{RobotKey: robotKey}
-	cacheKey := fmt.Sprintf(`%s.%s`, r.GetCacheKey(), tool.MD5(strings.TrimSpace(question)))
+	cacheKey := robotMessageCacheKey(robot, question)
 
 	// Use Redis Set operation to set cache
 	if err := define.Redis.Set(context.Background(), cacheKey, messageId, time.Second*time.Duration(expireTime)).Err(); err != nil {
@@ -132,13 +140,13 @@ func SetRobotMessageCache(robotKey, question, messageId, conf string) error {
 	return nil
 }
 
-func HitRobotMessageCache(robotKey, question, conf string) (bool, string) {
+func HitRobotMessageCache(robot msql.Params, question string) (bool, string) {
 	var (
 		messageId   string
 		err         error
 		cacheConfig = map[string]any{}
 	)
-	if err = tool.JsonDecode(conf, &cacheConfig); err != nil {
+	if err = tool.JsonDecode(robot[`cache_config`], &cacheConfig); err != nil {
 		logs.Error(err.Error())
 		return false, ``
 	}
@@ -146,9 +154,7 @@ func HitRobotMessageCache(robotKey, question, conf string) (bool, string) {
 		return false, ``
 	}
 
-	// Build cache key, containing MD5 of robotKey and question
-	r := RobotMessagesCacheBuildHandler{RobotKey: robotKey}
-	cacheKey := fmt.Sprintf(`%s.%s`, r.GetCacheKey(), tool.MD5(strings.TrimSpace(question)))
+	cacheKey := robotMessageCacheKey(robot, question)
 
 	// Use Redis Get operation to get cache
 	if messageId, err = define.Redis.Get(context.Background(), cacheKey).Result(); err != nil {

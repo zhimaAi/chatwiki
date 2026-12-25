@@ -144,6 +144,7 @@ func SaveMcpServer(c *gin.Context) {
 		}
 
 		_, err = msql.Model(`mcp_server`, define.Postgres).
+			Where(`admin_user_id`, cast.ToString(adminUserId)).
 			Where(`id`, cast.ToString(serverId)).
 			Update(updateData)
 		if err != nil {
@@ -218,7 +219,9 @@ func UpdateMcpServerPublishStatus(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `publish_status`, `publish_status`))))
 		return
 	}
-	mcpServer, err := msql.Model(`mcp_server`, define.Postgres).Where(`id`, cast.ToString(serverId)).Find()
+	mcpServer, err := msql.Model(`mcp_server`, define.Postgres).
+		Where(`admin_user_id`, cast.ToString(adminUserId)).
+		Where(`id`, cast.ToString(serverId)).Find()
 	if err != nil {
 		logs.Error(err.Error())
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
@@ -228,7 +231,9 @@ func UpdateMcpServerPublishStatus(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
 		return
 	}
-	toolCount, err := msql.Model(`mcp_tool`, define.Postgres).Where(`server_id`, cast.ToString(serverId)).Count()
+	toolCount, err := msql.Model(`mcp_tool`, define.Postgres).
+		Where(`admin_user_id`, cast.ToString(adminUserId)).
+		Where(`server_id`, cast.ToString(serverId)).Count()
 	if err != nil {
 		logs.Error(err.Error())
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
@@ -259,12 +264,33 @@ func DeleteMcpServer(c *gin.Context) {
 	if adminUserId = GetAdminUserId(c); adminUserId == 0 {
 		return
 	}
-	serverId := strings.TrimSpace(c.PostForm("server_id"))
-	if len(serverId) == 0 {
+	serverId := cast.ToInt(strings.TrimSpace(c.PostForm("server_id")))
+	if serverId <= 0 {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
 		return
 	}
-	_, err := msql.Model(`mcp_server`, define.Postgres).
+	mcpServer, err := msql.Model(`mcp_server`, define.Postgres).
+		Where(`admin_user_id`, cast.ToString(adminUserId)).
+		Where(`id`, cast.ToString(serverId)).Find()
+	if err != nil {
+		logs.Error(err.Error())
+		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+		return
+	}
+	if len(mcpServer) == 0 {
+		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
+		return
+	}
+	m := msql.Model(`mcp_server`, define.Postgres)
+	if err = m.Begin(); err != nil {
+		logs.Error(err.Error())
+		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+		return
+	}
+	defer func() {
+		_ = m.Rollback()
+	}()
+	_, err = m.
 		Where(`admin_user_id`, cast.ToString(adminUserId)).
 		Where(`id`, cast.ToString(serverId)).
 		Delete()
@@ -273,10 +299,16 @@ func DeleteMcpServer(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
 		return
 	}
-	_, err = msql.Model(`mcp_tool`, define.Postgres).
+	_, err = m.Table(`mcp_tool`).
+		Where(`admin_user_id`, cast.ToString(adminUserId)).
 		Where(`server_id`, cast.ToString(serverId)).
 		Delete()
 	if err != nil {
+		logs.Error(err.Error())
+		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+		return
+	}
+	if err = m.Commit(); err != nil {
 		logs.Error(err.Error())
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
 		return
@@ -292,9 +324,9 @@ func EditMcpTool(c *gin.Context) {
 	if adminUserId = GetAdminUserId(c); adminUserId == 0 {
 		return
 	}
-	toolId := strings.TrimSpace(c.PostForm("tool_id"))
+	toolId := cast.ToInt(strings.TrimSpace(c.PostForm("tool_id")))
 	name := strings.TrimSpace(c.PostForm("name"))
-	if len(toolId) == 0 || len(name) == 0 {
+	if toolId <= 0 || len(name) == 0 {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
 		return
 	}
@@ -306,7 +338,7 @@ func EditMcpTool(c *gin.Context) {
 	}
 	mcpTool, err := msql.Model(`mcp_tool`, define.Postgres).
 		Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Where(`id`, toolId).
+		Where(`id`, cast.ToString(toolId)).
 		Find()
 	if err != nil {
 		logs.Error(err.Error())
@@ -319,7 +351,7 @@ func EditMcpTool(c *gin.Context) {
 	}
 	duplicate, err := msql.Model(`mcp_tool`, define.Postgres).
 		Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Where(`id`, `!=`, toolId).
+		Where(`id`, `!=`, cast.ToString(toolId)).
 		Where(`name`, name).
 		Find()
 	if err != nil {
@@ -333,6 +365,7 @@ func EditMcpTool(c *gin.Context) {
 	}
 
 	_, err = msql.Model(`mcp_tool`, define.Postgres).
+		Where(`admin_user_id`, cast.ToString(adminUserId)).
 		Where(`id`, cast.ToString(mcpTool[`id`])).
 		Update(msql.Datas{
 			`name`:        name,
@@ -479,6 +512,7 @@ func SaveMcpTool(c *gin.Context) {
 
 	// Check if any tools remain after deletion, if not set server publish_status to 0
 	count, err := msql.Model(`mcp_tool`, define.Postgres).
+		Where(`admin_user_id`, cast.ToString(adminUserId)).
 		Where(`server_id`, cast.ToString(serverId)).
 		Count()
 	if err != nil {
@@ -488,6 +522,7 @@ func SaveMcpTool(c *gin.Context) {
 	}
 	if count == 0 {
 		_, err = msql.Model(`mcp_server`, define.Postgres).
+			Where(`admin_user_id`, cast.ToString(adminUserId)).
 			Where(`id`, cast.ToString(serverId)).
 			Update(msql.Datas{
 				`update_time`:    tool.Time2Int(),
@@ -510,8 +545,8 @@ func DeleteMcpTool(c *gin.Context) {
 	if adminUserId = GetAdminUserId(c); adminUserId == 0 {
 		return
 	}
-	toolId := strings.TrimSpace(c.PostForm("tool_id"))
-	if len(toolId) == 0 {
+	toolId := cast.ToInt(strings.TrimSpace(c.PostForm("tool_id")))
+	if toolId <= 0 {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
 		return
 	}
@@ -533,6 +568,7 @@ func DeleteMcpTool(c *gin.Context) {
 	serverId := cast.ToInt(mcpTool[`server_id`])
 
 	_, err = msql.Model(`mcp_tool`, define.Postgres).
+		Where(`admin_user_id`, cast.ToString(adminUserId)).
 		Where(`id`, cast.ToString(mcpTool[`id`])).
 		Delete()
 	if err != nil {
@@ -542,6 +578,7 @@ func DeleteMcpTool(c *gin.Context) {
 	}
 
 	count, err := msql.Model(`mcp_tool`, define.Postgres).
+		Where(`admin_user_id`, cast.ToString(adminUserId)).
 		Where(`server_id`, cast.ToString(serverId)).
 		Count()
 	if err != nil {
@@ -551,6 +588,7 @@ func DeleteMcpTool(c *gin.Context) {
 	}
 	if count == 0 {
 		_, err = msql.Model(`mcp_server`, define.Postgres).
+			Where(`admin_user_id`, cast.ToString(adminUserId)).
 			Where(`id`, cast.ToString(serverId)).
 			Update(msql.Datas{
 				`update_time`:    tool.Time2Int(),

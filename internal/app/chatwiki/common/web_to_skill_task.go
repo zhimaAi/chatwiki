@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cast"
@@ -69,7 +70,7 @@ func GetWebToSkillTaskList(lang string, adminUserId int, filter define.WebToSkil
 	}
 	m := msql.Model(define.TableWebToSkillTask, define.Postgres)
 	m.Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Field(`id,task_batch,urls,custom_prompt,model_config_id,use_model,temperature,max_token,operation_type,status,skill_name,skill_description,file_name,file_url,file_size,err_msg,start_time,end_time,create_time,update_time`)
+		Field(`id,task_batch,urls,model_config_id,use_model,temperature,max_token,auto_update_type,auto_update_days,operation_type,status,skill_name,skill_description,file_name,file_url,file_size,err_msg,start_time,end_time,create_time,update_time,last_update_time`)
 	if filter.Status != -1 {
 		m.Where(`status`, cast.ToString(filter.Status))
 	}
@@ -92,6 +93,9 @@ func GetWebToSkillTaskList(lang string, adminUserId int, filter define.WebToSkil
 }
 
 func CreateWebToSkillTask(lang string, adminUserId int, params define.WebToSkillTaskCreateParams) (int64, error) {
+	if err := normalizeWebToSkillSchedule(lang, &params.WebToSkillAutoUpdate); err != nil {
+		return 0, err
+	}
 	temperature := float32(define.WebToSkillTaskDefaultTemp)
 	if params.Temperature != nil {
 		temperature = *params.Temperature
@@ -112,18 +116,19 @@ func CreateWebToSkillTask(lang string, adminUserId int, params define.WebToSkill
 	taskBatch := uuid.NewString()
 	m := msql.Model(define.TableWebToSkillTask, define.Postgres)
 	id, err := m.Insert(msql.Datas{
-		`admin_user_id`:   adminUserId,
-		`task_batch`:      taskBatch,
-		`urls`:            urlsJson,
-		`custom_prompt`:   strings.TrimSpace(params.CustomPrompt),
-		`model_config_id`: params.ModelConfigId,
-		`use_model`:       strings.TrimSpace(params.UseModel),
-		`temperature`:     temperature,
-		`max_token`:       maxToken,
-		`operation_type`:  define.WebToSkillOperationGenerate,
-		`status`:          define.WebToSkillTaskStatusQueued,
-		`create_time`:     now,
-		`update_time`:     now,
+		`admin_user_id`:    adminUserId,
+		`task_batch`:       taskBatch,
+		`urls`:             urlsJson,
+		`auto_update_type`: params.AutoUpdateType,
+		`auto_update_days`: tool.JsonEncodeNoError(params.AutoUpdateDays),
+		`model_config_id`:  params.ModelConfigId,
+		`use_model`:        strings.TrimSpace(params.UseModel),
+		`temperature`:      temperature,
+		`max_token`:        maxToken,
+		`operation_type`:   define.WebToSkillOperationGenerate,
+		`status`:           define.WebToSkillTaskStatusQueued,
+		`create_time`:      now,
+		`update_time`:      now,
 	}, `id`)
 	if err != nil {
 		logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())
@@ -274,6 +279,10 @@ func RegenerateWebToSkillTask(lang string, adminUserId int, id int64) (int64, er
 }
 
 func UpdateWebToSkillTask(lang string, adminUserId int, id int64) (int64, error) {
+	return updateWebToSkillTask(lang, adminUserId, id, time.Time{})
+}
+
+func updateWebToSkillTask(lang string, adminUserId int, id int64, scheduledDay time.Time) (int64, error) {
 	info, err := getWebToSkillTaskRow(adminUserId, id)
 	if err != nil {
 		return 0, errors.New(i18n.Show(lang, `sys_err`))
@@ -286,6 +295,9 @@ func UpdateWebToSkillTask(lang string, adminUserId int, id int64) (int64, error)
 		status == define.WebToSkillTaskStatusRunning ||
 		status == define.WebToSkillTaskStatusStopping {
 		return 0, errors.New(i18n.Show(lang, `task_running`))
+	}
+	if !scheduledDay.IsZero() && !webToSkillDue(webToSkillSchedule(info), scheduledDay) {
+		return 0, nil
 	}
 	if _, err = getValidWebToSkillExistingZip(info); err != nil {
 		logs.Error(`validate existing web-to-skill zip,task:%d,err:%s`, id, err.Error())
@@ -446,10 +458,14 @@ func RunWebToSkillTask(id int64) (returnErr error) {
 	if id <= 0 {
 		return errors.New(`invalid web-to-skill task id`)
 	}
+	var saved bool
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			panicErr := fmt.Errorf(`Web2Skill task panic: %v`, recovered)
 			logs.Error(`task:%d,err:%s`, id, panicErr.Error())
+			if saved {
+				return
+			}
 			_ = finishWebToSkillTask(id, define.WebToSkillTaskStatusFailed, msql.Datas{`err_msg`: panicErr.Error()})
 			returnErr = panicErr
 		}
@@ -457,7 +473,8 @@ func RunWebToSkillTask(id int64) (returnErr error) {
 	if _, loaded := runningWebToSkillTasks.LoadOrStore(id, struct{}{}); loaded {
 		return nil
 	}
-	defer runningWebToSkillTasks.Delete(id)
+	release := sync.OnceFunc(func() { runningWebToSkillTasks.Delete(id) })
+	defer release()
 
 	info, err := getWebToSkillTaskRow(0, id)
 	if err != nil {
@@ -506,7 +523,8 @@ func RunWebToSkillTask(id int64) (returnErr error) {
 		return setWebToSkillTaskStopped(id, info[`task_batch`], nil)
 	}
 	existingSkillZip := ``
-	if cast.ToInt(info[`operation_type`]) == define.WebToSkillOperationUpdate {
+	isUpdate := cast.ToInt(info[`operation_type`]) == define.WebToSkillOperationUpdate
+	if isUpdate {
 		existingSkillZip, err = stageWebToSkillExistingZip(info)
 		if err != nil {
 			return finishWebToSkillTask(id, define.WebToSkillTaskStatusFailed, msql.Datas{
@@ -522,7 +540,6 @@ func RunWebToSkillTask(id int64) (returnErr error) {
 		Temperature:     cast.ToFloat32(info[`temperature`]),
 		MaxToken:        cast.ToInt(info[`max_token`]),
 		Urls:            decodeWebToSkillURLs(info[`urls`]),
-		CustomPrompt:    info[`custom_prompt`],
 		StopKey:         stopKey,
 		OperationType:   cast.ToInt(info[`operation_type`]),
 		ExistingZipPath: filepath.ToSlash(existingSkillZip),
@@ -550,7 +567,7 @@ func RunWebToSkillTask(id int64) (returnErr error) {
 			`err_msg`:   metaErr.Error(),
 		})
 	}
-	if cast.ToInt(info[`operation_type`]) == define.WebToSkillOperationUpdate && skillName != info[`skill_name`] {
+	if isUpdate && skillName != info[`skill_name`] {
 		return finishWebToSkillTask(id, define.WebToSkillTaskStatusFailed, msql.Datas{
 			`debug_log`: tool.JsonEncodeNoError(result.DebugLog),
 			`err_msg`:   fmt.Sprintf(`updated skill name mismatch: expected %s, got %s`, info[`skill_name`], skillName),
@@ -566,7 +583,7 @@ func RunWebToSkillTask(id int64) (returnErr error) {
 			`err_msg`:   saveErr.Error(),
 		})
 	}
-	return finishWebToSkillTask(id, define.WebToSkillTaskStatusSucceed, msql.Datas{
+	successData := msql.Datas{
 		`skill_name`:        skillName,
 		`skill_description`: skillDescription,
 		`file_name`:         uploadInfo.Name,
@@ -574,7 +591,20 @@ func RunWebToSkillTask(id int64) (returnErr error) {
 		`file_size`:         uploadInfo.Size,
 		`debug_log`:         tool.JsonEncodeNoError(result.DebugLog),
 		`err_msg`:           `SUCCEED`,
-	})
+	}
+	if isUpdate {
+		successData[`last_update_time`] = tool.Time2Int()
+	}
+	err = finishWebToSkillTask(id, define.WebToSkillTaskStatusSucceed, successData, &saved)
+	if err != nil || !saved {
+		return err
+	}
+	// A new batch can start while this one syncs the installed skill.
+	release()
+	if isUpdate {
+		syncGeneratedSkillUpdate(cast.ToInt(info[`admin_user_id`]), `web`, id, result.ZipPath, skillName, skillDescription)
+	}
+	return nil
 }
 
 func GetWebToSkillTaskStopKey(id int64) string {
@@ -612,26 +642,27 @@ func getWebToSkillTaskRow(adminUserId int, id int64) (msql.Params, error) {
 
 func buildWebToSkillTaskItem(row msql.Params, withLog bool) define.WebToSkillTaskItem {
 	item := define.WebToSkillTaskItem{
-		ID:               cast.ToInt64(row[`id`]),
-		TaskBatch:        row[`task_batch`],
-		Urls:             decodeWebToSkillURLs(row[`urls`]),
-		CustomPrompt:     row[`custom_prompt`],
-		ModelConfigId:    cast.ToInt(row[`model_config_id`]),
-		UseModel:         row[`use_model`],
-		Temperature:      cast.ToFloat32(row[`temperature`]),
-		MaxToken:         cast.ToInt(row[`max_token`]),
-		OperationType:    cast.ToInt(row[`operation_type`]),
-		Status:           cast.ToInt(row[`status`]),
-		SkillName:        row[`skill_name`],
-		SkillDescription: row[`skill_description`],
-		FileName:         row[`file_name`],
-		FileUrl:          row[`file_url`],
-		FileSize:         cast.ToInt(row[`file_size`]),
-		ErrMsg:           row[`err_msg`],
-		StartTime:        cast.ToInt(row[`start_time`]),
-		EndTime:          cast.ToInt(row[`end_time`]),
-		CreateTime:       cast.ToInt(row[`create_time`]),
-		UpdateTime:       cast.ToInt(row[`update_time`]),
+		WebToSkillAutoUpdate: webToSkillSchedule(row),
+		ID:                   cast.ToInt64(row[`id`]),
+		TaskBatch:            row[`task_batch`],
+		Urls:                 decodeWebToSkillURLs(row[`urls`]),
+		ModelConfigId:        cast.ToInt(row[`model_config_id`]),
+		UseModel:             row[`use_model`],
+		Temperature:          cast.ToFloat32(row[`temperature`]),
+		MaxToken:             cast.ToInt(row[`max_token`]),
+		OperationType:        cast.ToInt(row[`operation_type`]),
+		Status:               cast.ToInt(row[`status`]),
+		SkillName:            row[`skill_name`],
+		SkillDescription:     row[`skill_description`],
+		FileName:             row[`file_name`],
+		FileUrl:              row[`file_url`],
+		FileSize:             cast.ToInt(row[`file_size`]),
+		ErrMsg:               row[`err_msg`],
+		StartTime:            cast.ToInt(row[`start_time`]),
+		EndTime:              cast.ToInt(row[`end_time`]),
+		CreateTime:           cast.ToInt(row[`create_time`]),
+		UpdateTime:           cast.ToInt(row[`update_time`]),
+		LastUpdateTime:       cast.ToInt(row[`last_update_time`]),
 	}
 	if withLog && row[`debug_log`] != `` {
 		_ = tool.JsonDecodeUseNumber(row[`debug_log`], &item.DebugLog)
@@ -740,7 +771,7 @@ func setWebToSkillTaskStopped(id int64, taskBatch string, debugLog []any) error 
 	return nil
 }
 
-func finishWebToSkillTask(id int64, status int, data msql.Datas) error {
+func finishWebToSkillTask(id int64, status int, data msql.Datas, saved ...*bool) error {
 	data[`status`] = status
 	data[`end_time`] = tool.Time2Int()
 	data[`update_time`] = tool.Time2Int()
@@ -751,6 +782,9 @@ func finishWebToSkillTask(id int64, status int, data msql.Datas) error {
 	if err != nil {
 		logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())
 		return err
+	}
+	if len(saved) > 0 {
+		*saved[0] = affected > 0
 	}
 	if affected == 0 {
 		info, queryErr := getWebToSkillTaskRow(0, id)

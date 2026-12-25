@@ -1,0 +1,1 @@
+import{_ as e}from"./runtime-helpers-B-6oVHaD.js";import{d as c}from"./ui-antd-C1Ukbr8N.js";import{a as n,b as s,y as t}from"./vue-chunks-0EgostVh.js";const a={},r={class:"loading-box"};function _(i,d){const o=c;return s(),n("div",r,[t(o)])}const l=e(a,[["render",_],["__scopeId","data-v-6634c4be"]]);export{l as L};

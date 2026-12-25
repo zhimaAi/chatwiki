@@ -345,7 +345,7 @@ func GetMatchLibraryParagraphByKeywordSearch(question, libraryIds string, size, 
 		Where(`a.library_id`, `in`, libraryIds).
 		Where(`a.type`, `in`, fmt.Sprintf(`%d,%d,%d,%d`, define.VectorTypeParagraph, define.VectorTypeQuestion, define.VectorTypeAnswer, define.VectorTypeSimilarQuestion)).
 		Where(`b.id is not null`).
-		Where(fmt.Sprintf(`a.content ILIKE '%%%s%%' ESCAPE '\'`, questionPattern)).
+		WhereRaw(`a.content ILIKE $1 ESCAPE E'\\'`, `%`+questionPattern+`%`).
 		Field(`b.*,a.id as index_id`).
 		Field(keywordSearchSimilaritySQL()).
 		Order(`similarity DESC,a.id DESC`).Limit(size)
@@ -366,7 +366,6 @@ func escapeLikePattern(s string) string {
 		`\`, `\\`,
 		`%`, `\%`,
 		`_`, `\_`,
-		`'`, `''`,
 	)
 	return replacer.Replace(s)
 }
@@ -420,7 +419,7 @@ func GetMatchLibraryDataIdsByLike(content, libraryIds string, size int, fields .
 	// Exact search
 	ids, err := msql.Model(`chat_ai_library_file_data_index`, define.Postgres).Where(`library_id`, `in`, libraryIds).
 		Where(`delete_time`, `0`).
-		Where(fmt.Sprintf(`content ILIKE '%%%s%%'`, content)).
+		WhereRaw(`content ILIKE $1`, `%`+escapeLikePattern(content)+`%`).
 		Limit(size).ColumnArr(field)
 	if err != nil {
 		return ids, err
@@ -436,7 +435,7 @@ func GetMatchFileParagraphIdsByFullTextSearch(question, fileIds string) ([]strin
 	// Exact search
 	ids, err := msql.Model(`chat_ai_library_file_data_index`, define.Postgres).Where(`file_id`, `in`, fileIds).
 		Where(`delete_time`, `0`).
-		Where(fmt.Sprintf(`content similar to '%%%s%%'`, question)).
+		WhereRaw(`content LIKE $1`, `%`+escapeLikePattern(question)+`%`).
 		Limit(1000).ColumnArr(`id`)
 	if err != nil {
 		return ids, err

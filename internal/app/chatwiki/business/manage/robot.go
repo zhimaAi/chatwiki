@@ -809,24 +809,9 @@ func SaveRobot(c *gin.Context) {
 	}
 
 	if id > 0 {
-		// linked libraries bypass the draft and take effect immediately
-		relationData := msql.Datas{`update_time`: data[`update_time`]}
-		for _, key := range []string{`library_ids`} {
-			if val, ok := data[key]; ok {
-				relationData[key] = val
-				delete(data, key)
-			}
-		}
-		if len(relationData) > 1 {
-			if _, err = m.Where(`id`, cast.ToString(id)).Where(`admin_user_id`, cast.ToString(userId)).Update(relationData); err != nil {
-				logs.Error(err.Error())
-				c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-				return
-			}
-		}
 		draftRobot := make(msql.Params, len(data))
 		for key, val := range data {
-			if tool.InArrayString(key, common.RobotNonDraftFields) {
+			if tool.InArrayString(key, common.RobotNonDraftFields) || tool.InArrayString(key, common.RobotProfileFields) {
 				continue
 			}
 			draftRobot[key] = cast.ToString(val)
@@ -933,18 +918,18 @@ func SaveRobotLangConfig(c *gin.Context) {
 		return
 	}
 
-	langConfig, err := buildRobotMultilingualConfigForSave(
-		c,
-		id,
-		langKey,
-	)
-	if err != nil {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, err))
+	var validationErr error
+	err = common.SaveRobotDraftLangConfigs(userId, cast.ToInt(id), func(base []common.RobotMultilingualConfig) ([]common.RobotMultilingualConfig, error) {
+		var config common.RobotMultilingualConfig
+		config, validationErr = buildRobotMultilingualConfigForSave(c, base, langKey)
+		return []common.RobotMultilingualConfig{config}, validationErr
+	})
+	if validationErr != nil {
+		c.String(http.StatusOK, lib_web.FmtJson(nil, validationErr))
 		return
 	}
-	if err = common.SaveRobotDraftLangConfigs(userId, cast.ToInt(id), []common.RobotMultilingualConfig{langConfig}); err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+	if err != nil {
+		robotReleaseError(c, err)
 		return
 	}
 	info, _ := common.GetRobotInfo(robotKey)
@@ -982,168 +967,47 @@ func SaveRobotLangConfigs(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_invalid`, `multi_lang_configs`))))
 		return
 	}
-	nextLangConfigs := make([]common.RobotMultilingualConfig, 0, len(incoming))
-	for _, one := range incoming {
-		langConfig, buildErr := buildRobotMultilingualConfigForSave(c, id, one.LangKey, one)
-		if buildErr != nil {
-			c.String(http.StatusOK, lib_web.FmtJson(nil, buildErr))
-			return
-		}
-		nextLangConfigs = append(nextLangConfigs, langConfig)
-	}
-	if err = common.SaveRobotDraftLangConfigs(userId, cast.ToInt(id), nextLangConfigs); err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		return
-	}
-	info, _ := common.GetRobotInfo(robotKey)
-	c.String(http.StatusOK, lib_web.FmtJson(common.RobotInfoWithDraft(info), nil))
-}
-
-// publish robot draft config
-func PublishRobot(c *gin.Context) {
-	var userId int
-	if userId = GetAdminUserId(c); userId == 0 {
-		return
-	}
-	id := cast.ToInt64(c.PostForm(`id`))
-	if id <= 0 {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
-		return
-	}
-	robotKey, err := getRobotKeyById(userId, id)
-	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		return
-	}
-	if len(robotKey) == 0 {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
-		return
-	}
-	draft, _, err := common.GetRobotDraft(cast.ToInt(id))
-	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		return
-	}
-	if draft == nil || (len(draft.Robot) == 0 && len(draft.LangConfigs) == 0) {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
-		return
-	}
-	//snapshot published config before applying the draft for config change log
-	beforeRobot, err := msql.Model(`chat_ai_robot`, define.Postgres).Where(`id`, cast.ToString(id)).Where(`admin_user_id`, cast.ToString(userId)).Find()
-	if err != nil {
-		logs.Error(err.Error())
-	}
-	var beforeLangConfigs []msql.Params
-	if len(draft.LangConfigs) > 0 {
-		beforeLangConfigs, err = common.GetRobotMultilingualConfigList(cast.ToInt(id))
-		if err != nil {
-			logs.Error(err.Error())
-			beforeLangConfigs = nil
-		}
-	}
-	now := tool.Time2Int()
-	m := msql.Model(`chat_ai_robot`, define.Postgres)
-	appliedRobot := make(msql.Datas)
-	if len(draft.Robot) > 0 {
-		immutableKeys := append([]string{
-			`id`, `robot_key`, `admin_user_id`, `create_time`, `creator`, `published_time`,
-			`is_default`, `application_type`, `start_node_key`,
-			`work_flow_model_config_ids`,
-			`work_flow_ids`, `library_ids`, `form_ids`, `default_library_id`,
-		}, common.RobotNonDraftFields...)
-		for key, val := range draft.Robot {
-			if tool.InArrayString(key, immutableKeys) {
-				continue
+	var validationErr error
+	err = common.SaveRobotDraftLangConfigs(userId, cast.ToInt(id), func(base []common.RobotMultilingualConfig) ([]common.RobotMultilingualConfig, error) {
+		configs := make([]common.RobotMultilingualConfig, 0, len(incoming))
+		for _, one := range incoming {
+			var config common.RobotMultilingualConfig
+			config, validationErr = buildRobotMultilingualConfigForSave(c, base, one.LangKey, one)
+			if validationErr != nil {
+				return nil, validationErr
 			}
-			appliedRobot[key] = val
+			configs = append(configs, config)
 		}
-	}
-	if len(appliedRobot) > 0 {
-		appliedRobot[`update_time`] = now
-		appliedRobot[`published_time`] = now
-		_, err = m.Where(`id`, cast.ToString(id)).Where(`admin_user_id`, cast.ToString(userId)).Update(appliedRobot)
-	} else {
-		_, err = m.Where(`id`, cast.ToString(id)).Where(`admin_user_id`, cast.ToString(userId)).
-			Update(msql.Datas{`published_time`: now})
+		return configs, nil
+	})
+	if validationErr != nil {
+		c.String(http.StatusOK, lib_web.FmtJson(nil, validationErr))
+		return
 	}
 	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+		robotReleaseError(c, err)
 		return
 	}
-	if len(draft.LangConfigs) > 0 {
-		if err = common.SaveRobotMultilingualConfigs(userId, cast.ToInt(id), draft.LangConfigs); err != nil {
-			logs.Error(err.Error())
-			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-			return
-		}
-		for _, one := range draft.LangConfigs {
-			if err = syncRobotLegacyFieldsByLangConfig(userId, id, one); err != nil {
-				logs.Error(err.Error())
-				c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-				return
-			}
-		}
-	}
-	if err = common.DeleteRobotDraft(cast.ToInt(id)); err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		return
-	}
-	//record config change log on publish
-	if len(beforeRobot) > 0 {
-		lang := common.GetLang(c)
-		if len(appliedRobot) > 0 {
-			afterRobot := make(msql.Datas, len(appliedRobot))
-			for key, val := range appliedRobot {
-				if tool.InArrayString(key, []string{`update_time`, `published_time`}) {
-					continue
-				}
-				afterRobot[key] = val
-			}
-			common.SaveRobotConfigChangeLog(lang, userId, getLoginUserId(c), id, robotKey, common.RobotChangeModuleRobotSetting, beforeRobot, afterRobot)
-		}
-		if len(draft.LangConfigs) > 0 {
-			common.SaveRobotConfigChangeLogDetail(lang, userId, getLoginUserId(c), id, robotKey, common.RobotChangeModuleLangConfig, cast.ToInt(beforeRobot[`application_type`]),
-				buildRobotLangConfigChangeDetails(lang, beforeLangConfigs, draft.LangConfigs))
-		}
-	}
-	lib_redis.DelCacheData(define.Redis, &common.RobotCacheBuildHandler{RobotKey: robotKey})
 	info, _ := common.GetRobotInfo(robotKey)
 	c.String(http.StatusOK, lib_web.FmtJson(common.RobotInfoWithDraft(info), nil))
 }
 
 // undo robot draft config
 func UndoRobotDraft(c *gin.Context) {
-	var userId int
-	if userId = GetAdminUserId(c); userId == 0 {
+	adminId, id, _, ok := robotReleaseAccess(c, true)
+	if !ok {
 		return
 	}
-	id := cast.ToInt64(c.PostForm(`id`))
-	if id <= 0 {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
+	if err := common.UndoRobotDraft(adminId, id); err != nil {
+		robotReleaseError(c, err)
 		return
 	}
-	robotKey, err := getRobotKeyById(userId, id)
+	info, err := readRobotReleaseSource(nil, adminId, id, false)
 	if err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+		robotReleaseError(c, err)
 		return
 	}
-	if len(robotKey) == 0 {
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
-		return
-	}
-	if err = common.DeleteRobotDraft(cast.ToInt(id)); err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
-		return
-	}
-	info, _ := common.GetRobotInfo(robotKey)
-	c.String(http.StatusOK, lib_web.FmtJson(common.RobotInfoWithDraft(info), nil))
+	common.FmtOk(c, common.RobotInfoWithDraft(info))
 }
 
 func buildRobotLangConfigChangeDetails(lang string, before []msql.Params, after []common.RobotMultilingualConfig) []common.RobotChangeDetailItem {
@@ -1189,18 +1053,6 @@ func buildRobotLangConfigChangeDetails(lang string, before []msql.Params, after 
 	return details
 }
 
-func syncRobotLegacyFieldsByLangConfig(userId int, robotId int64, langConfig common.RobotMultilingualConfig) error {
-	data, ok := common.BuildLegacyRobotFieldsFromMultilingualConfig(langConfig)
-	if !ok || userId <= 0 || robotId <= 0 {
-		return nil
-	}
-	_, err := msql.Model(`chat_ai_robot`, define.Postgres).
-		Where(`id`, cast.ToString(robotId)).
-		Where(`admin_user_id`, cast.ToString(userId)).
-		Update(data)
-	return err
-}
-
 func getRobotKeyById(userId int, id int64) (string, error) {
 	if userId <= 0 || id <= 0 {
 		return ``, nil
@@ -1212,7 +1064,7 @@ func getRobotKeyById(userId int, id int64) (string, error) {
 }
 
 // buildRobotMultilingualConfigForSave validates and normalizes one multilingual row for robot save.
-func buildRobotMultilingualConfigForSave(c *gin.Context, robotId int64, langKey string, overrides ...common.RobotMultilingualConfig) (common.RobotMultilingualConfig, error) {
+func buildRobotMultilingualConfigForSave(c *gin.Context, existing []common.RobotMultilingualConfig, langKey string, overrides ...common.RobotMultilingualConfig) (common.RobotMultilingualConfig, error) {
 	checkLangKey := false
 	langKey = common.NormalizeRobotLangKey(langKey)
 	for _, allowLangKey := range common.RobotSupportedLangKeys {
@@ -1226,30 +1078,10 @@ func buildRobotMultilingualConfigForSave(c *gin.Context, robotId int64, langKey 
 	}
 
 	base := common.RobotMultilingualConfig{LangKey: langKey}
-	if robotId > 0 {
-		baseFromDraft := false
-		if draft, _, draftErr := common.GetRobotDraft(cast.ToInt(robotId)); draftErr == nil && draft != nil {
-			for _, one := range draft.LangConfigs {
-				if common.NormalizeRobotLangKey(one.LangKey) == langKey {
-					base = one
-					baseFromDraft = true
-					break
-				}
-			}
-		}
-		if !baseFromDraft {
-			exist, err := common.GetRobotMultilingualConfig(cast.ToInt(robotId), langKey)
-			if err != nil {
-				return common.RobotMultilingualConfig{}, err
-			}
-			if len(exist) > 0 {
-				base.Welcomes = exist[`welcomes`]
-				base.UnknownQuestionPrompt = exist[`unknown_question_prompt`]
-				base.TipsBeforeAnswerSwitch = cast.ToBool(exist[`tips_before_answer_switch`])
-				base.TipsBeforeAnswerContent = exist[`tips_before_answer_content`]
-				base.EnableCommonQuestion = cast.ToBool(exist[`enable_common_question`])
-				base.CommonQuestionList = exist[`common_question_list`]
-			}
+	for _, one := range existing {
+		if common.NormalizeRobotLangKey(one.LangKey) == langKey {
+			base = one
+			break
 		}
 	}
 	if len(base.Welcomes) == 0 || len(base.UnknownQuestionPrompt) == 0 || len(base.TipsBeforeAnswerContent) == 0 || len(base.CommonQuestionList) == 0 {
@@ -1492,6 +1324,11 @@ func GetRobotMetaSchemaList(c *gin.Context) {
 	}
 
 	libraryIdsStr := strings.TrimSpace(robot[`library_ids`])
+	if draft, _, err := common.GetRobotDraft(nil, userId, id); err == nil && draft != nil {
+		if draftLibs, ok := draft.Robot[`library_ids`]; ok {
+			libraryIdsStr = strings.TrimSpace(draftLibs)
+		}
+	}
 	if libraryIdsStr == `` {
 		c.String(http.StatusOK, lib_web.FmtJson([]map[string]any{}, nil))
 		return
@@ -1770,7 +1607,8 @@ func DeleteRobot(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
 		return
 	}
-	if err = common.DeleteRobotDraft(id); err != nil {
+	if _, err = msql.Model(define.TableChatAiRobotDraft, define.Postgres).
+		Where(`admin_user_id`, cast.ToString(userId)).Where(`robot_id`, cast.ToString(id)).Delete(); err != nil {
 		logs.Error(err.Error())
 	}
 	if err = common.ClearAdminMiniCardRelationsByTargetIds(userId, common.AdminMiniCardTargetRobotPrompt, []int{id}); err != nil {
@@ -2057,7 +1895,7 @@ func EditBaseInfo(c *gin.Context) {
 	if len(robotAvatarUrl) > 0 {
 		data[`robot_avatar`] = robotAvatarUrl
 	}
-	if _, err = m.Where(`id`, cast.ToString(id)).Update(data); err != nil {
+	if err = updateRobotBaseInfo(userId, int(id), data); err != nil {
 		logs.Error(err.Error())
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
 		return
@@ -2066,6 +1904,41 @@ func EditBaseInfo(c *gin.Context) {
 	lib_redis.DelCacheData(define.Redis, &common.RobotCacheBuildHandler{RobotKey: robotKey})
 	common.ClearMCPServerCache(userId)
 	c.String(http.StatusOK, lib_web.FmtJson(common.GetRobotInfo(robotKey)))
+}
+
+// Update the live profile and remove stale overrides from a restored draft under the same robot lock.
+func updateRobotBaseInfo(adminID, robotID int, data msql.Datas) error {
+	tx, err := msql.Begin(define.Postgres)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var id int
+	err = tx.QueryRow(`UPDATE chat_ai_robot SET robot_name=$3, robot_intro=$4, group_id=$5, update_time=$6,
+		robot_avatar=COALESCE($7,robot_avatar), en_name=COALESCE($8,en_name)
+		WHERE admin_user_id=$1 AND id=$2 RETURNING id`, adminID, robotID, data["robot_name"], data["robot_intro"],
+		data["group_id"], data["update_time"], data["robot_avatar"], data["en_name"]).Scan(&id)
+	if err != nil {
+		return err
+	}
+	draft, _, err := common.GetRobotDraft(tx, adminID, robotID)
+	if err != nil {
+		return err
+	}
+	if draft != nil {
+		before := len(draft.Robot)
+		for _, key := range common.RobotProfileFields {
+			if _, edited := data[key]; edited {
+				delete(draft.Robot, key)
+			}
+		}
+		if len(draft.Robot) != before {
+			if err = common.WriteRobotDraft(tx, adminID, robotID, tool.Time2Int(), draft); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
 }
 
 func RelationWorkFlow(c *gin.Context) {
@@ -2108,11 +1981,34 @@ func RelationWorkFlow(c *gin.Context) {
 		}
 		workFlowIds = strings.Join(robotIds, `,`)
 	}
+	isDraft := cast.ToBool(c.PostForm(`is_draft`))
 	if len(workFlowIds) > 0 { //check func-call capability
-		if err = common.CheckSupportFuncCall(common.GetLang(c), adminUserId, cast.ToInt(robot[`model_config_id`]), robot[`use_model`]); err != nil {
+		modelConfigId := robot[`model_config_id`]
+		useModel := robot[`use_model`]
+		if isDraft {
+			if draft, _, draftErr := common.GetRobotDraft(nil, adminUserId, int(id)); draftErr == nil && draft != nil {
+				if val, ok := draft.Robot[`model_config_id`]; ok {
+					modelConfigId = val
+				}
+				if val, ok := draft.Robot[`use_model`]; ok {
+					useModel = val
+				}
+			}
+		}
+		if err = common.CheckSupportFuncCall(common.GetLang(c), adminUserId, cast.ToInt(modelConfigId), useModel); err != nil {
 			c.String(http.StatusOK, lib_web.FmtJson(nil, err))
 			return
 		}
+	}
+	if isDraft {
+		if err = common.SaveRobotDraftRobotConfig(adminUserId, int(id), msql.Params{`work_flow_ids`: workFlowIds}); err != nil {
+			logs.Error(err.Error())
+			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+			return
+		}
+		info, _ := common.GetRobotInfo(robot[`robot_key`])
+		c.String(http.StatusOK, lib_web.FmtJson(common.RobotInfoWithDraft(info), nil))
+		return
 	}
 	//database dispose
 	data := msql.Datas{
@@ -2124,6 +2020,13 @@ func RelationWorkFlow(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
 		return
 	}
+	_ = common.SyncRobotDraftField(adminUserId, int(id), func(draft *common.RobotDraftData) bool {
+		if _, ok := draft.Robot[`work_flow_ids`]; !ok {
+			return false
+		}
+		draft.Robot[`work_flow_ids`] = workFlowIds
+		return true
+	})
 	//record config change log
 	common.SaveRobotConfigChangeLog(common.GetLang(c), adminUserId, getLoginUserId(c), id, robot[`robot_key`], common.RobotChangeModuleRelationFlow, robot, data)
 	//clear cached data
@@ -2268,6 +2171,24 @@ func RelationLibrary(c *gin.Context) {
 		common.FmtError(c, `sys_err`, err.Error())
 		return
 	}
+	_ = common.SyncRobotDraftField(adminUserId, cast.ToInt(id), func(draft *common.RobotDraftData) bool {
+		draftRaw, ok := draft.Robot[`library_ids`]
+		if !ok {
+			return false
+		}
+		if defaultLibraryId > 0 {
+			draftIDs := []string{cast.ToString(defaultLibraryId)}
+			for _, item := range strings.Split(draftRaw, `,`) {
+				if item != `` && !tool.InArrayString(item, draftIDs) {
+					draftIDs = append(draftIDs, item)
+				}
+			}
+			draft.Robot[`library_ids`] = strings.Join(draftIDs, `,`)
+		} else {
+			draft.Robot[`library_ids`] = libraryIds
+		}
+		return true
+	})
 	//record config change log
 	common.SaveRobotConfigChangeLog(common.GetLang(c), adminUserId, getLoginUserId(c), cast.ToInt64(id), robotInfo[`robot_key`], common.RobotChangeModuleRelationLibrary, robotInfo, updateData)
 	//clear cached data

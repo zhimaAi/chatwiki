@@ -70,45 +70,7 @@
   }
 }
 
-.basic-config.profile-summary {
-  position: relative;
-  padding: 24px;
-  border: 1px solid #e8e8e8;
-  border-radius: 12px;
-  background: #eff7ff url('@/assets/img/customer-service/basic-settings/profile-background.png') center / cover no-repeat;
-
-  :deep(.edit-box-header) {
-    position: absolute;
-    top: 50%;
-    right: calc(20px - 1px);
-    height: 32px;
-    padding: 0;
-    background: transparent;
-    transform: translateY(-50%);
-    .left-box { display: none; }
-  }
-  :deep(.edit-box-body) { padding: 0; }
-  .inline-summary { display: flex; align-items: center; gap: 12px; padding-right: 80px; }
-  .profile-avatar {
-    width: 48px;
-    height: 48px;
-    flex-shrink: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 10px;
-    overflow: hidden;
-    background: #e8f0fe;
-    cursor: pointer;
-    img { display: block; width: 48px; height: 48px; object-fit: cover; }
-    &:focus-visible { outline: 2px solid #2475fc; outline-offset: 2px; }
-  }
-  .profile-copy {
-    min-width: 0;
-    .robot-name { font-size: 16px; line-height: 24px; font-weight: 600; color: #222; }
-    .robot-intro { display: block; margin-top: 4px; color: #7a7a7a; }
-    .robot-name, .robot-intro { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  }
-}
+@import './profile-summary.less';
 
 .avatar-list {
   display: flex;
@@ -220,7 +182,7 @@
     </div>
     <div class="robot-info-box" :class="{ 'inline-summary': inlineSummary }" v-show="inlineSummary || !isEdit">
       <template v-if="inlineSummary">
-        <button type="button" class="profile-avatar" :aria-label="t('label_robot_name_avatar')" @click="handleEdit">
+        <button type="button" class="profile-avatar" :disabled="readOnly" :aria-label="t('label_robot_name_avatar')" @click="edit(handleEdit)">
           <img :src="robotInfo.robot_avatar_url || showDefaultAvatars[0]" alt="" />
         </button>
         <div class="profile-copy">
@@ -252,9 +214,11 @@ import ProfileSettingsDialog from '@/views/customer-service/basic-settings/compo
 import { useRobotStore } from '@/stores/modules/robot'
 import { editBaseInfo } from '@/api/robot/index'
 import { useI18n } from '@/hooks/web/useI18n'
+import { useSettingsEdit } from '../settings-edit'
 import {DEFAULT_ROBOT_AVATAR, DEFAULT_ROBOT_AVATAR_LIST, DEFAULT_WORKFLOW_AVATAR} from "@/constants/index.js";
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.basic-config')
+const { readOnly, edit } = useSettingsEdit()
 const props = defineProps({ inlineSummary: { type: Boolean, default: false } })
 const robotStore = useRobotStore()
 const isEdit = ref(false)

@@ -50,7 +50,6 @@ type DocToSkillTaskListFilter struct {
 }
 
 type DocToSkillTaskFormParams struct {
-	CustomPrompt  string   `form:"custom_prompt" json:"custom_prompt"`
 	ModelConfigId int      `form:"model_config_id" json:"model_config_id" binding:"required,gt=0"`
 	UseModel      string   `form:"use_model" json:"use_model" binding:"required"`
 	Temperature   *float32 `form:"temperature" json:"temperature" binding:"omitempty,gte=0,lte=2"`
@@ -80,7 +79,6 @@ type DocToSkillTaskItem struct {
 	AdminUserId      int           `json:"admin_user_id,omitempty"`
 	TaskBatch        string        `json:"task_batch"`
 	SourceFiles      []*UploadInfo `json:"source_files"`
-	CustomPrompt     string        `json:"custom_prompt"`
 	ModelConfigId    int           `json:"model_config_id"`
 	UseModel         string        `json:"use_model"`
 	Temperature      float32       `json:"temperature"`

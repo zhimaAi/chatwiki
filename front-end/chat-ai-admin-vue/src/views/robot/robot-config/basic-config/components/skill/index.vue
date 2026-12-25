@@ -83,13 +83,13 @@
     <template #extra>
       <div class="actions-box">
         <a-flex :gap="8">
-          <a-button size="small" @click="handleOpenSelectLibraryAlert">{{ t('btn_add_skill') }}</a-button>
+          <a-button :disabled="isPreview" size="small" @click="handleOpenSelectLibraryAlert">{{ t('btn_add_skill') }}</a-button>
         </a-flex>
       </div>
     </template>
     <div class="library-list" v-if="selectedLibraryRows.length > 0">
       <div class="library-item" v-for="item in selectedLibraryRows" :key="item.id">
-        <span class="close-btn" @click="handleRemoveCheckedLibrary(item)">
+        <span v-if="!isPreview" class="close-btn" @click="handleRemoveCheckedLibrary(item)">
           <CloseCircleOutlined />
         </span>
         <div class="library-name">{{ item.robot_name }}</div>
@@ -108,12 +108,16 @@ import EditBox from '../edit-box.vue'
 import RobotSelectAlert from './robot-select-alert.vue'
 import { message } from 'ant-design-vue'
 import { useI18n } from '@/hooks/web/useI18n'
+import { useSettingsEdit } from '../../settings-edit'
+
+const { isPreview } = useSettingsEdit()
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.skill.index')
 const isEdit = ref(false)
 
 const { robotInfo, getRobot, getWorkFlowRobotList } = inject('robotInfo')
 const customerContext = inject('customerRobotContext', null)
+const draftContext = inject('robotDraftContext', null)
 const props = defineProps({
   robotList: {
     type: Array,
@@ -155,13 +159,15 @@ const handleOpenSelectLibraryAlert = () => {
 const onSave = () => {
   let formData = { ...toRaw(formState) }
 
-  formData.work_flow_ids = formData.work_flow_ids.join(',')
+  formData.work_flow_ids = formData.work_flow_ids.filter(Boolean).join(',')
 
+  const saveCtx = customerContext || draftContext
   const params = {
     id: robotInfo.id,
-    ...formData
+    ...formData,
+    ...(saveCtx ? { is_draft: 1 } : {})
   }
-  if (customerContext) return customerContext.saveAction(() => relationWorkFlow(params))
+  if (saveCtx) return saveCtx.saveAction(() => relationWorkFlow(params))
   relationWorkFlow(params).then((res) => {
     message.success(t('msg_save_success'))
     getRobot(robotInfo.id)
@@ -169,6 +175,6 @@ const onSave = () => {
 }
 
 watchEffect(() => {
-  formState.work_flow_ids = robotInfo.work_flow_ids.split(',')
+  formState.work_flow_ids = (robotInfo.work_flow_ids || '').split(',').filter(Boolean)
 })
 </script>

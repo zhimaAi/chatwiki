@@ -19,7 +19,7 @@
             </a-flex>
           </template>
           <template v-else>
-            <a-button @click="handleEdit(true)" size="small">修改</a-button>
+            <a-button :disabled="readOnly" @click="edit(() => handleEdit(true))" size="small">修改</a-button>
           </template>
         </div>
       </div>
@@ -58,15 +58,18 @@ import WelcomeWords from '@/views/robot/robot-config/basic-config/components/lan
 import UnknownProblemPrompt from '@/views/robot/robot-config/basic-config/components/language-setting/unknown-problem-prompt.vue'
 import AnswerPrompt from '@/views/robot/robot-config/basic-config/components/language-setting/answer-prompt.vue'
 import { languageMapList } from '@/views/robot/robot-config/basic-config/components/language-setting/languageMap'
+import { useSettingsEdit } from '@/views/robot/robot-config/basic-config/settings-edit'
 
 const lang_key = ref('zh-CN')
 
 const clawbotStore = useClawbotStore()
 const robotStore = useRobotStore()
-const isWorkflowRobot = computed(() => Number(robotStore.robotInfo.application_type || 0) === 1)
+const { robotInfo } = inject('robotInfo', robotStore)
+const { readOnly, edit } = useSettingsEdit()
+const isWorkflowRobot = computed(() => Number(robotInfo.application_type || 0) === 1)
 
 const multiLangConfigs = computed(() => {
-  return robotStore.robotInfo.multi_lang_configs || []
+  return robotInfo.multi_lang_configs || []
 })
 
 const multi_lang_configs = ref([])

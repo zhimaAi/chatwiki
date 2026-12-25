@@ -262,7 +262,7 @@ func GetUserList(c *gin.Context) {
 
 	if req.Search != "" {
 		str := "%" + req.Search + "%"
-		m.Where(fmt.Sprintf("( user_name like '%v' or nick_name like '%v')", str, str))
+		m.WhereRaw(`(user_name LIKE $1 OR nick_name LIKE $2)`, str, str)
 		showAdmin = false
 	}
 	if showAdmin {

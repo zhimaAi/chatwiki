@@ -34,12 +34,14 @@ import { message } from 'ant-design-vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import { getBase64 } from '@/utils'
 import { DEFAULT_ROBOT_AVATAR, DEFAULT_ROBOT_AVATAR_LIST, DEFAULT_WORKFLOW_AVATAR } from '@/constants'
-import { saveConfigurationPatch } from '../configuration'
+import { editBaseInfo } from '@/api/robot'
+import { useCustomerServiceStore } from '@/stores/modules/customer-service'
 import SettingsDialog from './settings-dialog.vue'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.basic-config')
 const { t: commonT } = useI18n('views.customer-service.index')
 const context = inject('customerRobotContext')
+const customer = useCustomerServiceStore()
 const defaultAvatar = computed(() => Number(context.robotInfo.application_type) === 1 ? DEFAULT_WORKFLOW_AVATAR : DEFAULT_ROBOT_AVATAR)
 const defaultAvatars = computed(() => [defaultAvatar.value, ...DEFAULT_ROBOT_AVATAR_LIST])
 const nameId = `profile-name-${context.robotInfo.id}`
@@ -112,7 +114,11 @@ async function persist() {
   if (nameInvalid.value) return
   saving.value = true
   try {
-    const success = await saveConfigurationPatch(context, { ...draft })
+    const { id, group_id, en_name } = customer.robot
+    const data = { id, group_id, en_name, ...draft }
+    if (data.robot_avatar instanceof File) delete data.robot_avatar_url
+    else delete data.robot_avatar
+    const success = await context.saveAction(() => editBaseInfo(data))
     if (!alive) return
     saveFailed.value = !success
     if (success) editing.value = false

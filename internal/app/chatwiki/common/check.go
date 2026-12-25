@@ -68,8 +68,11 @@ func CheckChatRequest(c *gin.Context, compatibilityXkf ...bool) (*define.ChatBas
 	if len(robot) == 0 {
 		return nil, errors.New(i18n.Show(GetLang(c), `no_data`))
 	}
-	if cast.ToBool(c.PostForm(`is_draft`)) || cast.ToBool(c.Query(`is_draft`)) {
-		robot, err = ApplyRobotDraftForChat(c, robot)
+	version, draft := RobotPreviewSelection(c)
+	preview := draft || version != ""
+	var previewVariables []msql.Params
+	if preview {
+		previewVariables, err = ApplyRobotPreviewForChat(c, robot, version, draft)
 		if err != nil {
 			return nil, err
 		}
@@ -84,14 +87,16 @@ func CheckChatRequest(c *gin.Context, compatibilityXkf ...bool) (*define.ChatBas
 	relUserId := cast.ToInt(strings.TrimSpace(c.PostForm(`rel_user_id`)))
 	useNewDialogue := cast.ToInt(c.PostForm(`use_new_dialogue`))
 	return &define.ChatBaseParam{
-		AppType:        appType,
-		Openid:         openid,
-		ClientIP:       c.ClientIP(),
-		AdminUserId:    adminUserId,
-		Robot:          robot,
-		Customer:       customer,
-		RelUserId:      relUserId,
-		UseNewDialogue: useNewDialogue,
+		AppType:          appType,
+		Openid:           openid,
+		ClientIP:         c.ClientIP(),
+		AdminUserId:      adminUserId,
+		Robot:            robot,
+		Customer:         customer,
+		RelUserId:        relUserId,
+		UseNewDialogue:   useNewDialogue,
+		RobotPreview:     preview,
+		PreviewVariables: previewVariables,
 	}, nil
 
 }

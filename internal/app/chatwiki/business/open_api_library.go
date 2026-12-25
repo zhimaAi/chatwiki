@@ -33,7 +33,7 @@ func OpenGetLibraryList(c *gin.Context) {
 		common.FmtError(c, `param_err`, middlewares.GetValidateErr(reqL, err, common.GetLang(c)).Error())
 		return
 	}
-	if reqL.Type != `` && !tool.InArrayInt(cast.ToInt(reqL.Type), define.LibraryTypes[:2]) {
+	if _, ok := manage.ParseLibraryType(reqL.Type, define.LibraryTypes[:2]); reqL.Type != `` && !ok {
 		common.FmtError(c, `param_err`, `type`)
 		return
 	}

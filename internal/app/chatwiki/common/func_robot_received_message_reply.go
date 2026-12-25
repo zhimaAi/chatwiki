@@ -6,9 +6,9 @@ import (
 	"chatwiki/internal/app/chatwiki/define"
 	"chatwiki/internal/pkg/lib_redis"
 	"fmt"
-	"strings"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/spf13/cast"
 	"github.com/zhimaAi/go_tools/msql"
 	"github.com/zhimaAi/go_tools/tool"
@@ -264,7 +264,7 @@ func GetRobotReceivedMessageReplyListWithFilter(robotID int, ruleType, replyType
 	// Query by reply type
 	if replyType != "" {
 		// Query using PostgreSQL's jsonb operator
-		model.Where("reply_type ?| array['" + replyType + "']")
+		model.WhereRaw(`reply_type ?| ARRAY[$1]::text[]`, replyType)
 	}
 
 	// Add pagination
@@ -366,7 +366,7 @@ func CheckSpecifyMessageTypeRepeatedlyEnable(ruleType string, messageType int, s
 		// Check if SpecifyMessageType is duplicated
 		model := msql.Model(`func_chat_robot_received_message_reply`, define.Postgres).Where("robot_id", cast.ToString(robotID)).Where("rule_type", RuleTypeMessageType).Where("switch_status", cast.ToString(define.SwitchOn)).Where("id", "!=", cast.ToString(id))
 		if len(specifyMessageType) > 0 {
-			model.Where("specify_message_type ?| array['" + strings.Join(specifyMessageType, `','`) + "']")
+			model.WhereRaw(`specify_message_type ?| $1::text[]`, pq.Array(specifyMessageType))
 		}
 		checkUseRule, err = model.Find()
 		if err != nil {

@@ -64,7 +64,7 @@
   <edit-box class="setting-box" :compact="compact" :title="t('title_problem_optimization')" icon-name="problem-optimization">
     <template #extra>
       <a-tooltip v-if="compact" :title="t('tip_dialogue_background_help')">
-        <a-button size="small" @click="openWorkspaceSettings">{{ t('btn_dialogue_background_setting') }}</a-button>
+        <a-button :disabled="readOnly" size="small" @click="edit(openWorkspaceSettings)">{{ t('btn_dialogue_background_setting') }}</a-button>
       </a-tooltip>
       <span v-else></span>
     </template>
@@ -76,7 +76,7 @@
         <template #title>
           <span>{{ t('tip_dialogue_background_help') }}</span>
         </template>
-        <div class="dialog-bg-set" @click="isBgSet = true">
+        <div class="dialog-bg-set" @click="edit(openWorkspaceSettings)">
           {{ t('btn_dialogue_background_setting') }}
         </div>
       </a-tooltip>
@@ -87,7 +87,8 @@
       :class="{ 'switch-item': !compact }"
       checkedValue="true"
       unCheckedValue="false"
-      v-model:checked="robotInfo.enable_question_optimize"
+      :checked="robotInfo.enable_question_optimize"
+      :disabled="readOnly"
       :checked-children="t('switch_on')"
       :un-checked-children="t('switch_off')"
     /></template>
@@ -152,7 +153,7 @@
             <div class="label">{{ t('label_dialogue_background') }}</div>
             <a-textarea
               style="height: 120px"
-              v-model:value="robotInfo.optimize_question_dialogue_background"
+              v-model:value="dialogueBackground"
               :placeholder="t('ph_dialogue_background')" />
           </div>
         </div>
@@ -171,6 +172,7 @@ import EditBox from './edit-box.vue'
 import ModelSelect from '@/components/model-select/model-select.vue'
 import SettingsDialog from '@/views/customer-service/basic-settings/components/settings-dialog.vue'
 import { saveConfigurationPatch } from '@/views/customer-service/basic-settings/configuration'
+import { useSettingsEdit } from '../settings-edit'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.problem-optimization')
 const { t: commonT } = useI18n('views.customer-service.index')
@@ -183,6 +185,7 @@ const dialogueBackground = ref('')
 
 const isBgSet = ref(false)
 const { robotInfo, updateRobotInfo } = inject('robotInfo')
+const { readOnly, edit } = useSettingsEdit()
 
 // optimize_question_model_config_id 接口返回0 modelStatus设置成0，有id modelStatus设置成1
 const modelStatus = ref('0')
@@ -302,7 +305,7 @@ const setDefaultModel = () => {
 }
 const handleSave = () => {
   isBgSet.value = false
-  updateRobotInfo({ ...toRaw(formState) })
+  updateRobotInfo({ ...toRaw(formState), optimize_question_dialogue_background: dialogueBackground.value })
 }
 
 const handleChangeModel = () => {
@@ -317,8 +320,11 @@ const handleChangeModel = () => {
   }
 }
 
-const handleEdit = () => {
-  updateRobotInfo({});
+const handleEdit = (checked) => {
+  edit(() => {
+    robotInfo.enable_question_optimize = checked
+    return updateRobotInfo({ enable_question_optimize: checked })
+  })
 }
 </script>
 

@@ -476,8 +476,9 @@ export const useRobotStore = defineStore('robot', () => {
   const chatVariables = ref([])
   const fetchChatVariables = ()=>{
     const robotKey = robotInfo.robot_key
-    getChatVariables({
-      robot_key: robotKey
+    return getChatVariables({
+      robot_key: robotKey,
+      with_draft: 1
     }).then(res=>{
       if (robotKey !== robotInfo.robot_key) return
       chatVariables.value = (res.data || []).map(item=>{

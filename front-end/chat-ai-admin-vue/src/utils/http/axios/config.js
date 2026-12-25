@@ -8,6 +8,9 @@ import { getErrorMsg } from './errorMsg'
 // 全局错误提示
 let isGlobalError = false
 let showReqError = true
+const reportedErrors = new WeakSet()
+export const wasErrorReported = error => reportedErrors.has(error)
+
 export function showGlobalErrorMsg(msg) {
   if (isGlobalError) {
     return
@@ -63,7 +66,10 @@ const defaultResponseInterceptors = (response) => {
   } else if (response.data.code === SUCCESS_CODE) {
     return response.data
   } else {
-    showReqError && showErrorMsg(response?.data?.message)
+    if (showReqError) {
+      showErrorMsg(response.data.message)
+      if (typeof response.data === 'object') reportedErrors.add(response.data)
+    }
 
     if (response?.data?.code === 401) {
       const userStore = useUserStore()

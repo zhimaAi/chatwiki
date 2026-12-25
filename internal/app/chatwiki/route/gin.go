@@ -73,6 +73,10 @@ func init() {
 	Route[http.MethodPost][`/manage/saveRobotLangConfig`] = manage.SaveRobotLangConfig
 	Route[http.MethodPost][`/manage/saveRobotLangConfigs`] = manage.SaveRobotLangConfigs
 	Route[http.MethodPost][`/manage/publishRobot`] = manage.PublishRobot
+	Route[http.MethodGet][`/manage/robotReleases`] = manage.RobotReleases
+	Route[http.MethodGet][`/manage/robotReleaseDetail`] = manage.RobotReleaseDetail
+	Route[http.MethodPost][`/manage/restoreRobotRelease`] = manage.RestoreRobotRelease
+	Route[http.MethodPost][`/manage/saveRobotPreviewDraft`] = manage.SaveRobotPreviewDraft
 	Route[http.MethodPost][`/manage/undoRobotDraft`] = manage.UndoRobotDraft
 	Route[http.MethodPost][`/manage/robotAutoAdd`] = manage.RobotAutoAdd
 	Route[http.MethodPost][`/manage/addFlowRobot`] = manage.AddFlowRobot
@@ -131,6 +135,7 @@ func init() {
 	Route[http.MethodGet][`/manage/getWebToSkillTaskInfo`] = manage.GetWebToSkillTaskInfo
 	Route[http.MethodGet][`/manage/downloadWebToSkillFile`] = manage.DownloadWebToSkillFile
 	Route[http.MethodPost][`/manage/installWebToSkill`] = manage.InstallWebToSkill
+	Route[http.MethodPost][`/manage/setWebToSkillAutoUpdate`] = manage.SetWebToSkillAutoUpdate
 
 	/* Doc-to-Skill Task */
 	Route[http.MethodGet][`/manage/getDocToSkillTaskList`] = manage.GetDocToSkillTaskList

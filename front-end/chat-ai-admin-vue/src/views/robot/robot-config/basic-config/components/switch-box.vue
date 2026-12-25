@@ -57,7 +57,8 @@
     <template #tip><slot name="tip"></slot></template>
     <template #switch>
       <a-switch
-        v-model:checked="checked"
+        :checked="value"
+        :disabled="disabled"
         @change="handleChange"
         :checked-children="t('btn_switch_on')"
         :un-checked-children="t('btn_switch_off')"
@@ -91,7 +92,8 @@
 
     <div class="switch-box-right">
       <a-switch
-        v-model:checked="checked"
+        :checked="value"
+        :disabled="disabled"
         @change="handleChange"
         :checked-children="t('btn_switch_on')"
         :un-checked-children="t('btn_switch_off')"
@@ -101,7 +103,6 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import EditBox from './edit-box.vue'
 
@@ -110,6 +111,7 @@ const emit = defineEmits(['update:value', 'change'])
 
 const props = defineProps({
   compact: { type: Boolean, default: false },
+  disabled: Boolean,
   iconName: {
     type: String,
     default: ''
@@ -123,8 +125,6 @@ const props = defineProps({
     default: false
   }
 })
-
-const checked = ref(props.value)
 
 const handleChange = (val) => {
   emit('update:value', val)

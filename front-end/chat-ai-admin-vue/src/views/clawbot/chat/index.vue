@@ -74,6 +74,8 @@
   background: #fff;
 }
 
+.chat-version-header { display: flex; justify-content: flex-end; align-self: stretch; padding: 8px 16px; border-bottom: 1px solid var(--app-border, #edf0f4); flex-shrink: 0; }
+
 .chat-main {
   flex: 1;
   display: flex;
@@ -85,22 +87,14 @@
 
   &.is-empty {
     align-items: center;
-    justify-content: center;
-    
     .chat-empty-state {
       flex: none;
-    }
-
-    .form-banner-top {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
+      margin-block-start: auto;
     }
 
     .chat-input-area {
       width: min(100%, 660px);
-      margin: 48px auto 110px;
+      margin: clamp(16px, 5vh, 48px) auto auto;
       padding: 0;
     }
   }
@@ -272,6 +266,11 @@
 
       <!-- 中间对话区 -->
       <div class="chat-main" :class="{ 'is-empty': showEmptyState }">
+        <header v-if="currentRobot.id" class="chat-version-header">
+          <DraftActions :robot-info="currentRobot" v-model:selection="selection" v-model:busy="versionBusy"
+            :saving="sendLoading || isChatSwitching || promptDrawerOpen" :edits="editParams" :settings-route="isCustomerLayout ? 'customerAgentBasicSettings' : 'clawbotSettings'"
+            :refresh="refreshVersion" @saved="clearEdits" @permissions="canEditVersion = $event" />
+        </header>
         <div class="form-banner-top" v-if="isShowFromHeader">
           <div class="title">{{ robotTestT('title_form_info') }}</div>
           <div class="edit-block" @click="handleEditVariableForm">
@@ -333,7 +332,7 @@
             v-model:value="message"
             v-model:fileList="fileList"
             :loading="sendLoading"
-            :modelLoading="saveRobotModelLoading"
+            :configDisabled="!canEditVersion || versionBusy || sendLoading"
             :modeId="robotInfo.model_config_id"
             :modeName="robotInfo.use_model"
             :showUpload="robotInfo.question_multiple_switch == 1"
@@ -358,7 +357,7 @@
         :open="promptDrawerOpen"
         :prompt="robotInfo.prompt || ''"
         :robotKey="currentAssistant?.robot_key || ''"
-        :loading="savePromptLoading"
+        :apply-label="releaseT(selection ? 'use_edits' : 'save_draft')"
         @close="onClosePromptDrawer"
         @save="onSavePrompt"
       />
@@ -392,6 +391,8 @@ import PromptDrawer from './components/prompt-drawer.vue'
 import VariableModal from './components/variable-modal.vue'
 import SkillDrawer from './components/skill-drawer.vue'
 import { checkChatRequestPermission } from '@/api/robot/index'
+import DraftActions from '@/views/robot/robot-config/basic-config/components/draft-actions.vue'
+import { useRobotReleasePreview } from '@/views/robot/robot-config/basic-config/release-preview'
 
 const { t } = useI18n('views.clawbot.chat.index')
 const { t: robotTestT } = useI18n('views.robot.robot-test.index')
@@ -424,7 +425,15 @@ const {
 } = chatStore
 const { messageList, sendLock, myChatList, robot, dialogue_id, lastPushedUserMessageUid } = storeToRefs(chatStore)
 
-const robotInfo = computed(() => robot.value)
+const { t: releaseT } = useI18n('views.robot.robot-config.basic-config.release')
+const currentRobot = computed(() => String(robot.value.id) === String(currentAssistant.value?.id) ? robot.value : {})
+const { selection, previewRobot: robotInfo, previewParams, editParams, edit, clearEdits } = useRobotReleasePreview(() => currentRobot.value)
+const versionBusy = ref(false)
+const canEditVersion = ref(false)
+async function refreshVersion(id, key) {
+  const response = await clawbotStore.fetchRobotInfo(id)
+  return String(clawbotStore.currentAssistant?.id) === String(id) && response?.data?.robot_key === key
+}
 const variableModalRef = ref(null)
 const isShowFromHeader = computed(() =>
   !chatStore.chat_variables.need_fill_variable &&
@@ -474,8 +483,6 @@ const messageListRef = ref(null)
 const showScrollBottomButton = ref(false)
 const reserveReplySpace = ref(false)
 const checkChatRequestPermissionLoading = ref(false)
-const saveRobotModelLoading = ref(false)
-const savePromptLoading = ref(false)
 const promptDrawerOpen = ref(false)
 const skillDrawerOpen = ref(false)
 let sendRequestSeq = 0
@@ -559,26 +566,28 @@ const openKnowledgeDetail = (item) => {
   window.open(`#/library/details/knowledge-document?id=${item.id}`, '_blank', 'noopener')
 }
 
-const onSendMessage = async () => {
-  if (sendLoading.value || chatStore.chat_variables.need_fill_variable) {
+const onSendMessage = () => sendQuestion(message.value, fileList.value, true)
+const sendQuestion = async (text, files, consume) => {
+  if (sendLoading.value || chatStore.chat_variables.need_fill_variable || versionBusy.value || isChatSwitching.value || !robot.value.robot_key) {
     return
   }
 
-  if (!message.value && !fileList.value.length) {
+  if (!text && !files.length) {
     return showErrorMsg(t('msg_input_required'))
   }
 
   showScrollBottomButton.value = false
   const requestSeq = ++sendRequestSeq
+  const preview = previewParams.value
   checkChatRequestPermissionLoading.value = true
 
   try {
     let result = await checkChatRequestPermission({
       robot_key: robot.value.robot_key,
       openid: robot.value.openid,
-      question: message.value,
+      question: text,
       dialogue_id: dialogue_id.value,
-      is_draft: 1,
+      ...preview,
     })
 
     if (requestSeq !== sendRequestSeq) {
@@ -592,22 +601,22 @@ const onSendMessage = async () => {
     }
 
     let msg_type = 1
-    let msg = message.value
+    let msg = text
 
     if (robotInfo.value.question_multiple_switch == 1) {
       let messageList = []
       msg_type = 99
 
-      if (message.value) {
+      if (text) {
         messageList = [{
           type: 'text',
           uid: generateRandomId(16),
-          text: message.value
+          text
         }]
       }
 
-      if (fileList.value.length) {
-        fileList.value.map((file) => {
+      if (files.length) {
+        files.forEach((file) => {
           messageList.push({
             uid: file.uid,
             type: 'image_url',
@@ -625,11 +634,14 @@ const onSendMessage = async () => {
     sendMessage({
       message: msg,
       global: JSON.stringify({}),
-      msg_type: msg_type
+      msg_type,
+      preview
     })
 
-    message.value = ''
-    fileList.value = []
+    if (consume) {
+      message.value = ''
+      fileList.value = []
+    }
   } catch (err) {
     if (requestSeq === sendRequestSeq) {
       checkChatRequestPermissionLoading.value = false
@@ -643,46 +655,13 @@ const onStopMessage = () => {
   stopMessage()
 }
 
-const onChangeChatModel = async (model) => {
-  if (!model || saveRobotModelLoading.value) {
-    return
-  }
-
-  const sourceRobotInfo = clawbotStore.robotInfo || {}
-  if (!sourceRobotInfo.id) {
-    antMessage.error(t('msg_assistant_not_ready'))
-    return
-  }
-
-  const nextModelConfigId = String(model.model_config_id || '')
-  const nextUseModel = model.name || ''
-  const previousModelConfigId = String(sourceRobotInfo.model_config_id || '')
-  const previousUseModel = sourceRobotInfo.use_model || ''
-
-  if (nextModelConfigId === previousModelConfigId && nextUseModel === previousUseModel) {
-    return
-  }
-
-  saveRobotModelLoading.value = true
-
-  try {
-    await clawbotStore.saveAssistant({
-      model_config_id: model.model_config_id,
-      use_model: nextUseModel
-    }, {
-      optimistic: true,
-      rollbackOnError: true,
-      successMessage: t('msg_model_switched')
-    })
-  } catch (err) {
-    // saveAssistant 已处理错误提示，这里只负责恢复按钮 loading。
-  } finally {
-    saveRobotModelLoading.value = false
-  }
+const onChangeChatModel = (model) => {
+  if (!model || !canEditVersion.value || versionBusy.value || sendLoading.value) return
+  edit({ model_config_id: model.model_config_id, use_model: model.name || '' })
 }
 
 const onOpenPromptDrawer = () => {
-  promptDrawerOpen.value = true
+  if (canEditVersion.value && !versionBusy.value && !sendLoading.value) promptDrawerOpen.value = true
 }
 
 const onClosePromptDrawer = () => {
@@ -697,33 +676,17 @@ const onCloseSkillDrawer = () => {
   skillDrawerOpen.value = false
 }
 
-const onSavePrompt = async (prompt, promptType) => {
-  if (savePromptLoading.value) {
-    return
-  }
-
-  savePromptLoading.value = true
-
-  try {
-    await clawbotStore.saveAssistant({
-      prompt,
-      ...(promptType === 0 ? { prompt_type: 0 } : {})
-    }, {
-      optimistic: false,
-      refreshAfterSave: true,
-      successMessage: t('msg_saved')
-    })
-    promptDrawerOpen.value = false
-  } catch (err) {
-    // saveAssistant 已处理错误提示，这里只负责恢复保存状态。
-  } finally {
-    savePromptLoading.value = false
-  }
+const onSavePrompt = (prompt, promptType) => {
+  if (!canEditVersion.value || versionBusy.value) return
+  edit({ prompt, ...(promptType === 0 ? { prompt_type: 0 } : {}) })
+  promptDrawerOpen.value = false
 }
 
 const openNewChat = async () => {
-  if (!currentAssistant.value) return
+  if (!currentAssistant.value || versionBusy.value) return
 
+  onStopMessage()
+  promptDrawerOpen.value = false
   isChatSwitching.value = false
   isAllowedScrollToBottom = true
   reserveReplySpace.value = false
@@ -739,7 +702,8 @@ const openNewChat = async () => {
     nickname: userStore.user_name || '',
     is_background: 1,
     openid: user_id,
-    dialogue_id: 0
+    dialogue_id: 0,
+    preview: previewParams.value
   }
 
   resetScroll()
@@ -748,12 +712,15 @@ const openNewChat = async () => {
 }
 
 const handleOpenChat = async (data) => {
+  if (!currentAssistant.value || versionBusy.value || isChatSwitching.value) return
   const currentDialogueId = data.dialogue_id || data.id
 
   if (dialogue_id.value == currentDialogueId) {
     return
   }
 
+  onStopMessage()
+  promptDrawerOpen.value = false
   isChatSwitching.value = true
   isAllowedScrollToBottom = true
   reserveReplySpace.value = false
@@ -767,7 +734,8 @@ const handleOpenChat = async (data) => {
     nickname: data.nickname,
     is_background: data.is_background,
     openid: data.openid,
-    dialogue_id: currentDialogueId
+    dialogue_id: currentDialogueId,
+    preview: previewParams.value
   }
 
   resetScroll()
@@ -786,13 +754,7 @@ const handleOpenChat = async (data) => {
   }
 }
 
-const onClickMsgMenu = (text) => {
-  isAllowedScrollToBottom = false
-
-  sendMessage({
-    message: text
-  })
-}
+const onClickMsgMenu = (text) => sendQuestion(text, [], false)
 
 const onMessageListScroll = (scrollOption) => {
   showScrollBottomButton.value = !scrollOption.isAtBottom
@@ -875,6 +837,7 @@ watch(
   async (assistantId) => {
     if (!assistantId) return
 
+    versionBusy.value = false
     await openNewChat()
     loadKnowledgeOptions()
     getMyChatList()

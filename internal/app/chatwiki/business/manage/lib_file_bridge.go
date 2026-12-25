@@ -18,6 +18,24 @@ import (
 	"github.com/zhimaAi/go_tools/tool"
 )
 
+func libraryOrder(field, direction, fallback string, columns map[string]string) (string, string) {
+	if field == "" && direction == "" {
+		return fallback, ""
+	}
+	column, ok := columns[field]
+	if !ok {
+		return "", "sort_field"
+	}
+	switch strings.ToLower(direction) {
+	case "asc":
+		return column + " ASC", ""
+	case "desc":
+		return column + " DESC", ""
+	default:
+		return "", "sort_type"
+	}
+}
+
 type BridgeGetLibFileListReq struct {
 	LibraryId string `form:"library_id"`
 	Status    string `form:"status"`
@@ -34,6 +52,14 @@ func BridgeGetLibFileList(adminUserId, loginUserId int, lang string, req *Bridge
 	if libraryId <= 0 {
 		return nil, -1, errors.New(i18n.Show(lang, `param_lack`))
 	}
+	order, invalid := libraryOrder(req.SortField, req.SortType, `id desc`, map[string]string{
+		`yesterday_hits`: `yesterday_hits`,
+		`today_hits`:     `today_hits`,
+		`total_hits`:     `total_hits`,
+	})
+	if invalid != "" {
+		return nil, -1, errors.New(i18n.Show(lang, `param_invalid`, invalid))
+	}
 	info, err := common.GetLibraryInfo(libraryId, adminUserId)
 	if err != nil {
 		logs.Error(err.Error())
@@ -48,8 +74,7 @@ func BridgeGetLibFileList(adminUserId, loginUserId int, lang string, req *Bridge
 	status := cast.ToString(req.Status)
 	page := max(1, cast.ToInt(req.Page))
 	size := max(1, cast.ToInt(req.Size))
-	sortField := cast.ToString(req.SortField)
-	sortType := cast.ToString(req.SortType)
+
 	// groupId := cast.ToInt(c.Query(`group_id`))
 	//Use a default value when selecting all
 	groupId := cast.ToInt(req.GroupId)
@@ -77,12 +102,7 @@ func BridgeGetLibFileList(adminUserId, loginUserId int, lang string, req *Bridge
 		m.Where(`f.group_id`, cast.ToString(groupId))
 		wheres = append(wheres, []string{`f.group_id`, cast.ToString(groupId)})
 	}
-	sortFields := []string{`yesterday_hits`, `today_hits`, `total_hits`}
-	if tool.InArray(sortField, sortFields) {
-		m.Order(sortField + ` ` + sortType)
-	} else {
-		m.Order(`id desc`)
-	}
+	m.Order(order)
 	list, total, err := m.Paginate(page, size)
 	if err != nil {
 		logs.Error(err.Error())

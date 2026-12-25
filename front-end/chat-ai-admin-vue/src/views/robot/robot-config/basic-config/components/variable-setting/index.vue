@@ -70,13 +70,13 @@
     <template #extra>
       <div class="actions-box">
         <a-flex :gap="8">
-          <a-button size="small" @click="handleOpenModal"><template v-if="compact" #icon><img src="@/assets/img/customer-service/basic-settings/add.svg" alt="" /></template>{{ t('btn_add_variable') }}</a-button>
+          <a-button size="small" :disabled="readOnly" @click="edit(handleOpenModal)"><template v-if="compact" #icon><img src="@/assets/img/customer-service/basic-settings/add.svg" alt="" /></template>{{ t('btn_add_variable') }}</a-button>
         </a-flex>
       </div>
     </template>
     <div class="form-box">
       <div class="variable-list-box">
-        <div class="variable-item" v-for="item in chatVariables" :key="item.id">
+        <div class="variable-item" v-for="item in chatVariables" :key="item.variable_key">
           <div class="variable-info-block">
             <span :class="{ 'is-required': item.must_input == 1 }">{{ item.variable_key }}</span>
             <span>（{{ item.variable_name }}）</span>
@@ -84,7 +84,7 @@
               {{ typeNameMap[item.variable_type] }}
             </span>
           </div>
-          <a-dropdown>
+          <a-dropdown :disabled="readOnly">
             <div class="btn-box">
               <img v-if="compact" src="@/assets/img/customer-service/basic-settings/more.svg" alt="" />
               <svg-icon v-else name="more-cycle"></svg-icon>
@@ -92,10 +92,10 @@
             <template #overlay>
               <a-menu>
                 <a-menu-item>
-                  <a @click="handleEdit(item)">{{ t('btn_edit') }}</a>
+                  <a @click="editVariable(item, handleEdit)">{{ t('btn_edit') }}</a>
                 </a-menu-item>
                 <a-menu-item>
-                  <a @click="handleDelVaribel(item)">{{ t('btn_delete') }}</a>
+                  <a @click="editVariable(item, handleDelVaribel)">{{ t('btn_delete') }}</a>
                 </a-menu-item>
               </a-menu>
             </template>
@@ -115,12 +115,17 @@ import { deleteChatVariable } from '@/api/robot/index'
 import AddVariableModal from './add-variable-modal.vue'
 import { message, Modal } from 'ant-design-vue'
 import { useRobotStore } from '@/stores/modules/robot'
+import { useSettingsEdit } from '../../settings-edit'
 import { useI18n } from '@/hooks/web/useI18n'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.variable-setting.index')
+const emit = defineEmits(['changed'])
 defineProps({ compact: { type: Boolean, default: false } })
+const { readOnly, edit } = useSettingsEdit()
+const { robotInfo } = inject('robotInfo', {})
 const robotStore = useRobotStore()
 const customerContext = inject('customerRobotContext', null)
+const draftContext = inject('robotDraftContext', null)
 
 let typeNameMap = {
   input_string: 'string',
@@ -130,8 +135,16 @@ let typeNameMap = {
 }
 
 const chatVariables = computed(() => {
-  return robotStore.chatVariables
+  return robotInfo?.previewVariables ?? robotStore.chatVariables
 })
+
+function editVariable(item, action) {
+  edit(() => {
+    // Historical rows have no draft id; resolve it after the draft has been refreshed.
+    const current = chatVariables.value.find(row => row.variable_key === item.variable_key)
+    if (current) action(current)
+  })
+}
 
 const addVariableModalRef = ref(null)
 const handleOpenModal = () => {
@@ -146,6 +159,7 @@ const handleEdit = (item) => {
 
 const handleOk = () => {
   robotStore.fetchChatVariables()
+  emit('changed')
 }
 
 const handleDelVaribel = (item) => {
@@ -155,14 +169,18 @@ const handleDelVaribel = (item) => {
     content: t('msg_delete_content', { name: item.variable_name }),
     okType: 'danger',
     onOk() {
+      const saveCtx = customerContext || draftContext
       const params = {
         robot_key: item.robot_key,
-        id: item.id
+        id: item.id,
+        ...(saveCtx ? { is_draft: 1 } : {})
       }
-      const request = customerContext ? customerContext.saveAction(() => deleteChatVariable(params)) : deleteChatVariable(params)
+      const request = saveCtx ? saveCtx.saveAction(() => deleteChatVariable(params)) : deleteChatVariable(params)
       return request.then((res) => {
         if (res === false) return
-        message.success(t('msg_delete_success'))
+        if (!draftContext || customerContext) {
+          message.success(t('msg_delete_success'))
+        }
         handleOk()
       })
     }

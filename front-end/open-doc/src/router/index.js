@@ -30,6 +30,12 @@ const router = createRouter({
       // redirect: '/404',
       beforeEnter: async (to, from, next) => {
         const store = useOpenDocStore()
+        if (to.query.preview) {
+          store.setPreview(to.query.preview)
+        }
+        if (to.query.token) {
+          store.setToken(to.query.token)
+        }
         let libraryList = store.libraryList
         let defaultLibraryKey = ''
         let lastOpenDocLibraryKey = localStorage.getItem('last_open_doc_library_key')

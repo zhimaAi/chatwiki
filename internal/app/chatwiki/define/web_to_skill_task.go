@@ -41,9 +41,26 @@ type WebToSkillTaskListFilter struct {
 	Size   int `form:"size" json:"size"`
 }
 
+const (
+	WebToSkillAutoOff = iota
+	WebToSkillAutoDaily
+	WebToSkillAutoWeekly
+	WebToSkillAutoMonthly
+)
+
+type WebToSkillAutoUpdate struct {
+	AutoUpdateType int   `form:"auto_update_type" json:"auto_update_type"`
+	AutoUpdateDays []int `form:"auto_update_days" json:"auto_update_days"`
+}
+
+type WebToSkillAutoUpdateParams struct {
+	WebToSkillTaskIDParams
+	WebToSkillAutoUpdate
+}
+
 type WebToSkillTaskCreateParams struct {
+	WebToSkillAutoUpdate
 	Urls          []string `form:"urls" json:"urls"`
-	CustomPrompt  string   `form:"custom_prompt" json:"custom_prompt"`
 	ModelConfigId int      `form:"model_config_id" json:"model_config_id" binding:"required,gt=0"`
 	UseModel      string   `form:"use_model" json:"use_model" binding:"required"`
 	Temperature   *float32 `form:"temperature" json:"temperature" binding:"omitempty,gte=0,lte=2"`
@@ -61,11 +78,11 @@ type WebToSkillTaskInstallParams struct {
 }
 
 type WebToSkillTaskItem struct {
+	WebToSkillAutoUpdate
 	ID               int64    `json:"id"`
 	AdminUserId      int      `json:"admin_user_id,omitempty"`
 	TaskBatch        string   `json:"task_batch"`
 	Urls             []string `json:"urls"`
-	CustomPrompt     string   `json:"custom_prompt"`
 	ModelConfigId    int      `json:"model_config_id"`
 	UseModel         string   `json:"use_model"`
 	Temperature      float32  `json:"temperature"`
@@ -83,4 +100,5 @@ type WebToSkillTaskItem struct {
 	EndTime          int      `json:"end_time"`
 	CreateTime       int      `json:"create_time"`
 	UpdateTime       int      `json:"update_time"`
+	LastUpdateTime   int      `json:"last_update_time"`
 }

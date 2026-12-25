@@ -156,6 +156,7 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
     user.name = data.name || ''
     user.nickname = data.nickname || ''
 
+    const preview = data.preview || { is_draft: 1 }
     const robotSnapshot = clawbotStore.robotInfo
     const res = await chatWelcome({
       robot_key: data.robot_key,
@@ -163,7 +164,7 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
       nickname: user.nickname,
       name: user.name,
       is_background: data.is_background || undefined,
-      is_draft: 1,
+      ...preview,
       dialogue_id: dialogue_id.value,
       ...(isNewChat.value ? { use_new_dialogue: 1 } : {})
     })
@@ -187,7 +188,9 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
       delete nextRobotData.welcomes
     }
     // 仅合并到请求时的配置快照，避免旧欢迎响应覆盖保存或刷新后的草稿。
-    if (clawbotStore.robotInfo === robotSnapshot) clawbotStore.updateRobotInfo(nextRobotData)
+    if (!Object.keys(preview).some(key => key.startsWith('preview_')) && clawbotStore.robotInfo === robotSnapshot && robotSnapshot?.robot_key === data.robot_key) {
+      clawbotStore.updateRobotInfo(nextRobotData)
+    }
 
     setTimeout(() => {
       if (requestCreateSeq !== chatCreateSeq) {
@@ -361,7 +364,7 @@ export const useClawbotChatStore = defineStore('clawbotChat', () => {
       question: data.message,
       dialogue_id: dialogue_id.value,
       global: data.global,
-      is_draft: 1
+      ...(data.preview || { is_draft: 1 })
     }
 
     if (chat_variables.value.variablesPending) {

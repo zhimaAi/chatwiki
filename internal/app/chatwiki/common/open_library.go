@@ -14,6 +14,7 @@ import (
 
 	"github.com/alibabacloud-go/tea/tea"
 	"github.com/gin-contrib/sse"
+	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
 	"github.com/spf13/cast"
 	"github.com/zhimaAi/go_tools/logs"
@@ -76,7 +77,7 @@ func SaveLibDoc(adminUserId, userId, libraryId, docId, fileId, pid, isIndex, dra
 		}
 		docId = int(id)
 	} else {
-		_, err = m.Where(`id`, cast.ToString(docId)).Update(updateData)
+		_, err = m.Where(`id`, cast.ToString(docId)).Where(`library_id`, cast.ToString(libraryId)).Where(`admin_user_id`, cast.ToString(adminUserId)).Where(`delete_time`, `0`).Update(updateData)
 		if err != nil {
 			logs.Error(err.Error())
 		}
@@ -84,25 +85,25 @@ func SaveLibDoc(adminUserId, userId, libraryId, docId, fileId, pid, isIndex, dra
 	return docId, err
 }
 
-func ChangeLibDoc(docId int, updateData msql.Datas) (int, error) {
+func ChangeLibDoc(docId, libraryId, adminUserId int, updateData msql.Datas) (int, error) {
 	var (
 		err error
 	)
 	m := msql.Model(`chat_ai_library_file_doc`, define.Postgres)
 	updateData[`update_time`] = tool.Time2Int()
-	_, err = m.Where(`id`, cast.ToString(docId)).Update(updateData)
+	_, err = m.Where(`id`, cast.ToString(docId)).Where(`library_id`, cast.ToString(libraryId)).Where(`admin_user_id`, cast.ToString(adminUserId)).Where(`delete_time`, `0`).Update(updateData)
 	if err != nil {
 		logs.Error(err.Error())
 	}
 	return docId, err
 }
 
-func DeleteLibDocInfo(docId int, info msql.Params) error {
+func DeleteLibDocInfo(docId, libraryId, adminUserId int, info msql.Params) error {
 	if docId <= 0 {
 		return nil
 	}
 	m := msql.Model(`chat_ai_library_file_doc`, define.Postgres)
-	_, err := m.Where(`id`, cast.ToString(docId)).Update(msql.Datas{
+	_, err := m.Where(`id`, cast.ToString(docId)).Where(`library_id`, cast.ToString(libraryId)).Where(`admin_user_id`, cast.ToString(adminUserId)).Where(`delete_time`, `0`).Update(msql.Datas{
 		`delete_time`: tool.Time2Int(),
 		`update_time`: tool.Time2Int(),
 	})
@@ -142,7 +143,7 @@ func (h *LibDocCacheBuildHandler) GetCacheKey() string {
 	return fmt.Sprintf(`chatwiki.doc_info.v1.%s`, h.DocKey)
 }
 func (h *LibDocCacheBuildHandler) GetCacheData() (any, error) {
-	return msql.Model(`chat_ai_library_file_doc`, define.Postgres).Where(`doc_key`, h.DocKey).Find()
+	return msql.Model(`chat_ai_library_file_doc`, define.Postgres).Where(`doc_key`, h.DocKey).Where(`delete_time`, `0`).Find()
 }
 
 func GetLibDocInfoByDocKey(docKey string) (msql.Params, error) {
@@ -151,13 +152,26 @@ func GetLibDocInfoByDocKey(docKey string) (msql.Params, error) {
 	return result, err
 }
 
-func GetLibDocInfo(docId int) msql.Params {
+func GetLibDocInfoByLibrary(docId, libraryId int) msql.Params {
 	info := msql.Params{}
-	if docId <= 0 {
+	if docId <= 0 || libraryId <= 0 {
 		return info
 	}
 	m := msql.Model(`chat_ai_library_file_doc`, define.Postgres)
-	info, _ = m.Where(`id`, cast.ToString(docId)).Find()
+	info, _ = m.Where(`id`, cast.ToString(docId)).Where(`library_id`, cast.ToString(libraryId)).Where(`delete_time`, `0`).Find()
+	return info
+}
+
+func GetLibDocFieldsByLibrary(docId, libraryId int, fields string) msql.Params {
+	info := msql.Params{}
+	if docId <= 0 || libraryId <= 0 {
+		return info
+	}
+	if fields == "" {
+		fields = `*`
+	}
+	m := msql.Model(`chat_ai_library_file_doc`, define.Postgres)
+	info, _ = m.Where(`id`, cast.ToString(docId)).Where(`library_id`, cast.ToString(libraryId)).Where(`delete_time`, `0`).Field(fields).Find()
 	return info
 }
 
@@ -167,20 +181,7 @@ func GetLibDocIndex(libraryId int) msql.Params {
 		return info
 	}
 	m := msql.Model(`chat_ai_library_file_doc`, define.Postgres)
-	info, _ = m.Where(`library_id`, cast.ToString(libraryId)).Where(`is_index`, `1`).Find()
-	return info
-}
-
-func GetLibDocFields(docId int, fields string) msql.Params {
-	info := msql.Params{}
-	if docId <= 0 {
-		return info
-	}
-	if fields == "" {
-		fields = `*`
-	}
-	m := msql.Model(`chat_ai_library_file_doc`, define.Postgres)
-	info, _ = m.Where(`id`, cast.ToString(docId)).Field(fields).Find()
+	info, _ = m.Where(`library_id`, cast.ToString(libraryId)).Where(`is_index`, `1`).Where(`delete_time`, `0`).Find()
 	return info
 }
 
@@ -195,6 +196,9 @@ func GetLibDocInfoByFileId(docId int) msql.Params {
 }
 
 func GetLibDocChildren(pid []string, fetchAll bool) []msql.Params {
+	if len(pid) == 0 {
+		return []msql.Params{}
+	}
 	m := msql.Model(`chat_ai_library_file_doc`, define.Postgres)
 	if !fetchAll {
 		m.Where(`is_pub`, `1`)
@@ -203,15 +207,53 @@ func GetLibDocChildren(pid []string, fetchAll bool) []msql.Params {
 	return children
 }
 
-func GetLibDocAllChildren(pid []string, fetchAll bool) []msql.Params {
-	children := GetLibDocChildren(pid, fetchAll)
-	pids := []string{}
-	for _, item := range children {
-		pids = append(pids, item[`id`])
+func GetLibDocAllChildrenByLibrary(pid []string, libraryId int, fetchAll bool) []msql.Params {
+	if libraryId <= 0 || len(pid) == 0 {
+		return []msql.Params{}
 	}
-	data := GetLibDocChildren(pids, fetchAll)
-	children = append(children, data...)
-	return children
+	getChildren := func(parentIds []string) []msql.Params {
+		m := msql.Model(`chat_ai_library_file_doc`, define.Postgres).
+			Where(`library_id`, cast.ToString(libraryId)).
+			Where(`pid`, `in`, strings.Join(parentIds, `,`)).
+			Where(`delete_time`, `0`)
+		if !fetchAll {
+			m.Where(`is_pub`, `1`)
+		}
+		children, _ := m.Field(`id,doc_key,pid,file_id,is_draft,sort,title,create_time,update_time,is_dir,doc_icon`).Order(`sort desc`).Select()
+		return children
+	}
+	visited := make(map[string]struct{}, len(pid))
+	queue := make([]string, 0, len(pid))
+	for _, id := range pid {
+		id = strings.TrimSpace(id)
+		if id == "" || cast.ToInt(id) <= 0 {
+			continue
+		}
+		if _, seen := visited[id]; seen {
+			continue
+		}
+		visited[id] = struct{}{}
+		queue = append(queue, id)
+	}
+	result := make([]msql.Params, 0)
+	for len(queue) > 0 {
+		children := getChildren(queue)
+		nextQueue := make([]string, 0, len(children))
+		for _, item := range children {
+			childId := strings.TrimSpace(item[`id`])
+			if childId == "" {
+				continue
+			}
+			if _, seen := visited[childId]; seen {
+				continue
+			}
+			visited[childId] = struct{}{}
+			result = append(result, item)
+			nextQueue = append(nextQueue, childId)
+		}
+		queue = nextQueue
+	}
+	return result
 }
 
 type LibraryCatalog struct {
@@ -515,6 +557,27 @@ func LibDocAiSummary(ctx context.Context, lang string, libraryId int, search str
 	return nil, nil
 }
 
+func GetLibraryDataByKey(key string) (msql.Params, error) {
+	data, err := tool.Base64Decode(key)
+	if err != nil {
+		return msql.Params{}, nil
+	}
+	message := strings.SplitN(data, `_`, 3)
+	if len(message) != 3 || message[0] != `lib` {
+		return msql.Params{}, nil
+	}
+	libraryId := cast.ToInt(message[1])
+	createTime := cast.ToInt(message[2])
+	if libraryId <= 0 || createTime <= 0 || BuildLibraryKey(libraryId, createTime) != key {
+		return msql.Params{}, nil
+	}
+	info, err := GetLibraryData(libraryId)
+	if err != nil || len(info) == 0 || cast.ToInt(info[`create_time`]) != createTime {
+		return msql.Params{}, err
+	}
+	return info, nil
+}
+
 func BuildLibraryKey(id, createTime int) string {
 	str := fmt.Sprintf("%s_%v_%d", `lib`, id, createTime)
 	encodeStr := tool.Base64Encode(str)
@@ -559,12 +622,13 @@ func SaveQuestionGuide(adminUserId, libraryId, docId int64, question string) (in
 		}
 	} else {
 		updateData := msql.Datas{
-			`admin_user_id`: adminUserId,
-			`library_id`:    libraryId,
-			`question`:      question,
-			`update_time`:   tool.Time2Int(),
+			`question`:    question,
+			`update_time`: tool.Time2Int(),
 		}
-		_, err = m.Where(`id`, cast.ToString(docId)).Update(updateData)
+		_, err = m.Where(`id`, cast.ToString(docId)).
+			Where(`library_id`, cast.ToString(libraryId)).
+			Where(`admin_user_id`, cast.ToString(adminUserId)).
+			Update(updateData)
 		if err != nil {
 			logs.Error(err.Error())
 		}
@@ -578,6 +642,26 @@ func GetQuestionGuideList(id int) (list []msql.Params) {
 		logs.Error(err.Error())
 	}
 	return
+}
+
+func CanAccessOpenLibrary(c *gin.Context, library msql.Params, minRights int) bool {
+	if len(library) == 0 {
+		return false
+	}
+	adminUserId := GetAdminUserId(c)
+	libAdminUserId := cast.ToInt(library[`admin_user_id`])
+	if adminUserId <= 0 || libAdminUserId != adminUserId {
+		return false
+	}
+	loginUserId := GetLoginUserId(c)
+	if loginUserId <= 0 {
+		return false
+	}
+	if loginUserId == libAdminUserId {
+		return true
+	}
+	partnerInfo := GetPartnerInfo(loginUserId, cast.ToInt(library[`id`]))
+	return len(partnerInfo) > 0 && cast.ToInt(partnerInfo[`operate_rights`]) >= minRights
 }
 
 func GetPartnerInfo(userId, libraryId int) msql.Params {
@@ -621,9 +705,14 @@ func SaveLibDocPartner(userId, libraryId, rights, typ int, userIds []string) err
 	return nil
 }
 
-func DeleteLibDocPartner(id int) error {
-	_, err := msql.Model(`chat_ai_library_partner`, define.Postgres).Where(`id`, cast.ToString(id)).Delete()
-	return err
+func DeleteLibDocPartner(id, libraryId int) (int64, error) {
+	if id <= 0 || libraryId <= 0 {
+		return 0, nil
+	}
+	return msql.Model(`chat_ai_library_partner`, define.Postgres).
+		Where(`id`, cast.ToString(id)).
+		Where(`library_id`, cast.ToString(libraryId)).
+		Delete()
 }
 
 func LibDocPartnerList(libraryIds []string, page, size int) ([]msql.Params, int, error) {

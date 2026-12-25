@@ -430,6 +430,13 @@ func ApplyRobotCsl(lang string, adminUserId, userId int, token string, robotCsl 
 	for oldId, oldType := range robotCsl.Category {
 		cslIdMaps.Category[cast.ToInt(oldId)] = cast.ToInt(category[oldType])
 	}
+	// Check all form values before importing any libraries or forms.
+	for formId, formCsl := range robotCsl.Forms {
+		if err := formCsl.NormalizeEntryData(); err != nil {
+			logs.Error("CSL form %d: %s", formId, err.Error())
+			return nil, errors.New(i18n.Show(lang, `form_csl_invalid_data`, formId))
+		}
+	}
 	// Start importing library
 	for _, libraryCsl := range robotCsl.Librarys {
 		sqlErr := libraryCsl.Import(lang, adminUserId, userId, cslIdMaps, models, token)

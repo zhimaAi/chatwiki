@@ -26,12 +26,12 @@
     <!-- 内容区 -->
     <div class="popup-body">
       <div class="popup-toolbar">
-        <div v-if="workspace && activeTab === 'tag'" class="variable-search"><a-input v-model:value="search" :placeholder="workspaceT('prompt_search_variable')" :aria-label="workspaceT('prompt_search_variable')" /><button type="button" @click="handleAddTag"><img src="@/assets/img/customer-service/basic-settings/prompt/add.svg" alt="" />{{ workspaceT('prompt_new_variable') }}</button></div>
+        <div v-if="workspace && activeTab === 'tag'" class="variable-search"><a-input v-model:value="search" :placeholder="workspaceT('prompt_search_variable')" :aria-label="workspaceT('prompt_search_variable')" /><button v-if="!readonlyVariables" type="button" @click="handleAddTag"><img src="@/assets/img/customer-service/basic-settings/prompt/add.svg" alt="" />{{ workspaceT('prompt_new_variable') }}</button></div>
         <!-- 提示条 -->
         <div class="popup-alert">
           {{ activeTab === 'tag' ? t('tip_tag') : t('tip_card') }}
         </div>
-        <div v-if="activeTab === 'tag' && !workspace" class="add-btn" @click="handleAddTag">
+        <div v-if="activeTab === 'tag' && !workspace && !readonlyVariables" class="add-btn" @click="handleAddTag">
           <PlusOutlined />
           <span>{{ t('btn_add_tag') }}</span>
         </div>
@@ -90,6 +90,7 @@ const { t } = useI18n('views.robot.robot-config.basic-config.components.slash-po
 const { t: workspaceT } = useI18n('views.customer-service.index')
 
 const props = defineProps({
+  readonlyVariables: Boolean,
   workspace: { type: Boolean, default: false },
   options: {
     type: Array,

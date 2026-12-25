@@ -205,7 +205,7 @@ export const useClawbotStore = defineStore('clawbot', () => {
       return res
     } catch {
       if (isCurrent() && requestSeq === robotInfoRequestSeq && currentAssistantId.value === id) {
-        robotInfo.value = null
+        if (String(robotInfo.value?.id) !== id) robotInfo.value = null
       }
     }
   }

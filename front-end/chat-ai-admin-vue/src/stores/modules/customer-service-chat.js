@@ -213,6 +213,7 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
     const context = contextGeneration
     const session = sessionGeneration
     // 每次welcome捕获当前原robot对象，只供配置回填校验，不能替代会话代次。
+    const preview = data.preview || { is_draft: 1 }
     const robotSnapshot = customerServiceStore.robot
     dialogue_id.value = data.dialogue_id || 0
     rel_user_id.value = data.rel_user_id
@@ -232,7 +233,7 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
         nickname: user.nickname,
         name: user.name,
         is_background: 1,
-        is_draft: 1,
+        ...preview,
         dialogue_id: dialogue_id.value,
         ...(isNewChat.value ? { use_new_dialogue: 1 } : {})
       })
@@ -247,7 +248,9 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
       const welcomes = normalizeWelcomes(robotInfo.welcomes)
       if (!welcomes.content && !welcomes.question.length) delete robotInfo.welcomes
       // 快照过期只拒绝配置，不丢弃同会话的customer/变量，也不再次新建会话。
-      customerServiceStore.mergeCurrentRobotInfo(robotSnapshot, robotInfo)
+      if (!Object.keys(preview).some(key => key.startsWith('preview_'))) {
+        customerServiceStore.mergeCurrentRobotInfo(robotSnapshot, robotInfo)
+      }
       const variables = responseData.chat_variable || {}
       chat_variables.value = restoreChatVariables({
         ...defaultVariables(),
@@ -446,7 +449,7 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
         openid: openid.value,
         question: data.checkQuestion ?? data.message,
         dialogue_id: dialogue_id.value,
-        is_draft: data.is_draft
+        ...(data.preview || { is_draft: data.is_draft })
       }), result])
       if (!isCurrentSend()) return false
       const words = permission?.data?.words
@@ -461,7 +464,7 @@ export const useCustomerServiceChatStore = defineStore('customer-service-chat', 
         question: data.message,
         dialogue_id: dialogue_id.value,
         global: data.global ?? JSON.stringify({}),
-        is_draft: data.is_draft,
+        ...(data.preview || { is_draft: data.is_draft }),
       }
       if (chat_variables.value.variablesPending) {
         params.chat_prompt_variables = JSON.stringify(chat_variables.value.fill_variables)

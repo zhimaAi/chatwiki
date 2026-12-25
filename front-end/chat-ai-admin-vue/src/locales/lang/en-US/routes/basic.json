@@ -89,5 +89,6 @@
   "workbench": "Workbench",
   "home_page": "Home",
   "team_apps": "Team Apps",
-  "home_config": "Home Config"
+  "home_config": "Home Config",
+  "robot_release_compare": "Version comparison"
 }

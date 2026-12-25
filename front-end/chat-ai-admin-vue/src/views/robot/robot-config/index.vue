@@ -66,9 +66,22 @@ export default defineComponent({
     TopHeader
   },
   async beforeRouteEnter(to, from, next) {
+    if (!to.query.id) {
+      next('/robot/list')
+      return
+    }
     const robotStore = useRobotStore()
     const { getRobot, robotInfo, getRobotLists, getGroupList } = robotStore
-    await getRobot(to.query.id)
+    try {
+      const res = await getRobot(to.query.id)
+      if (!res) {
+        next('/robot/list')
+        return
+      }
+    } catch {
+      next('/robot/list')
+      return
+    }
     getRobotLists()
     getGroupList()
     let key = getRobotPermission(to.query.id)

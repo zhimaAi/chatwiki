@@ -6,6 +6,7 @@ import (
 	"chatwiki/internal/app/chatwiki/common"
 	"chatwiki/internal/app/chatwiki/define"
 	"chatwiki/internal/app/chatwiki/middlewares"
+	"chatwiki/internal/pkg/lib_define"
 	"net/http"
 	"strings"
 
@@ -77,6 +78,10 @@ func SaveRobotReceivedMessageReply(c *gin.Context) {
 		// Remove spaces
 		for i, v := range specifyMessageType {
 			specifyMessageType[i] = strings.TrimSpace(v)
+			if !tool.InArrayString(specifyMessageType[i], []string{lib_define.MsgTypeText, lib_define.MsgTypeImage, lib_define.MsgTypeVoice, lib_define.MsgTypeVideo}) {
+				common.FmtError(c, `param_invalid`, `specify_message_type`)
+				return
+			}
 		}
 	}
 

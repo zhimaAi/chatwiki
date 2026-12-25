@@ -5,7 +5,8 @@
     :compact="compact"
     :title="t('title_show_citations')"
     icon-name="jibenpeizhi"
-    v-model:value="value"
+    :value="value"
+    :disabled="readOnly"
     @change="onSave"
   >
     <template #extra>
@@ -18,28 +19,20 @@
 </template>
 
 <script setup>
-import { ref, watch, inject } from 'vue'
+import { computed, inject } from 'vue'
 import SwitchBox from './switch-box.vue'
 import { useI18n } from '@/hooks/web/useI18n'
+import { useSettingsEdit } from '../settings-edit'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.display-aitations')
 defineProps({ compact: { type: Boolean, default: false } })
 
 const { robotInfo, updateRobotInfo } = inject('robotInfo')
+const { readOnly, edit } = useSettingsEdit()
 
-const value = ref(false)
+const value = computed(() => robotInfo.answer_source_switch === 'true')
 
-watch(
-  () => robotInfo.answer_source_switch,
-  (val) => {
-    value.value = val == 'true'
-  },
-  { immediate: true }
-)
-
-const onSave = () => {
-  updateRobotInfo({
-    answer_source_switch: value.value ? 'true' : 'false'
-  })
+const onSave = (checked) => {
+  edit(() => updateRobotInfo({ answer_source_switch: String(checked) }))
 }
 </script>

@@ -40,14 +40,12 @@ func buildGeneratedSkillInstallResult(c *gin.Context, adminUserId int, taskType 
 }
 
 func lockWebToSkillTaskOperation(c *gin.Context, id int64) func() {
-	lockKey := define.LockPreKey + `WebToSkillTask.` + cast.ToString(id)
-	if !lib_redis.AddLock(define.Redis, lockKey, time.Minute*10) {
+	unlock := common.LockWebToSkillTask(id)
+	if unlock == nil {
 		common.FmtError(c, `op_lock`)
 		return nil
 	}
-	return func() {
-		lib_redis.UnLock(define.Redis, lockKey)
-	}
+	return unlock
 }
 
 func GetWebToSkillTaskList(c *gin.Context) {
@@ -261,4 +259,27 @@ func InstallWebToSkill(c *gin.Context) {
 		return
 	}
 	common.FmtOk(c, buildGeneratedSkillInstallResult(c, adminUserId, `web`, params.ID, params.RobotID, robotKey, data))
+}
+
+func SetWebToSkillAutoUpdate(c *gin.Context) {
+	adminUserId := GetAdminUserId(c)
+	if adminUserId == 0 {
+		return
+	}
+	var params define.WebToSkillAutoUpdateParams
+	params.AutoUpdateType = -1 // Reject missing values so an omitted type cannot disable an existing schedule.
+	if err := common.RequestParamsBind(&params, c); err != nil {
+		common.FmtError(c, `param_err`, middlewares.GetValidateErr(params, err, common.GetLang(c)).Error())
+		return
+	}
+	unlock := lockWebToSkillTaskOperation(c, params.ID)
+	if unlock == nil {
+		return
+	}
+	defer unlock()
+	if err := common.SetWebToSkillAutoUpdate(common.GetLang(c), adminUserId, params); err != nil {
+		c.String(http.StatusOK, lib_web.FmtJson(nil, err))
+		return
+	}
+	common.FmtOk(c, params.ID)
 }

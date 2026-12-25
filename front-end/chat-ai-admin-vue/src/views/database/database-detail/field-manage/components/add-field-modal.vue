@@ -10,7 +10,12 @@
               <QuestionCircleOutlined />
             </a-tooltip>
           </template>
-          <a-input :maxLength="64" v-model:value="formState.name" :placeholder="t('ph_name')" />
+          <a-input
+            v-model:value="formState.name"
+            :disabled="!!formState.id"
+            :maxLength="64"
+            :placeholder="t('ph_name')"
+          />
         </a-form-item>
         <a-form-item v-bind="validateInfos.description">
           <template #label
@@ -30,7 +35,12 @@
               <QuestionCircleOutlined />
             </a-tooltip>
           </template>
-          <a-select v-model:value="formState.type" style="width: 100%" :placeholder="t('ph_type')">
+          <a-select
+            v-model:value="formState.type"
+            :disabled="!!formState.id"
+            style="width: 100%"
+            :placeholder="t('ph_type')"
+          >
             <a-select-option v-for="item in typeOption" :value="item.value" :key="item.value">{{
               item.label
             }}</a-select-option>
@@ -61,7 +71,7 @@
 </template>
 
 <script setup>
-import { PlusOutlined, QuestionCircleOutlined } from '@ant-design/icons-vue'
+import { QuestionCircleOutlined } from '@ant-design/icons-vue'
 import { reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { Form, message } from 'ant-design-vue'
@@ -140,7 +150,7 @@ const useForm = Form.useForm
 const { resetFields, validate, validateInfos } = useForm(formState, formRules)
 const handleOk = () => {
   validate().then(() => {
-    addFormField(formState).then((res) => {
+    addFormField(formState).then(() => {
       let tip = formState.id ? t('msg_edit_success') : t('msg_add_success')
       message.success(tip)
       open.value = false

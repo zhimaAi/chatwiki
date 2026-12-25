@@ -114,14 +114,14 @@ func formScalar(fieldType string, value any) (any, error) {
 	return nil, nil
 }
 
-// ProjectFormEntryData converts only the requested keys for the rows returned by a query.
+// ProjectFormEntryData returns only requested keys that still belong to this form.
 func ProjectFormEntryData(query *msql.Builder, adminUserId, formId int, fieldIds []string) {
 	query.Field(`id`).Field(`(
-		SELECT COALESCE(jsonb_object_agg(fields.key, form_entry_typed_value(form_entry.entry_data -> fields.key, fields.value)), '{}'::jsonb)
-		FROM jsonb_each_text((
-			SELECT jsonb_object_agg(f.id::text, f.type)
-			FROM form_field f WHERE f.admin_user_id = $1 AND f.form_id = $2 AND f.id = ANY($3::integer[])
-		)) AS fields
+		SELECT COALESCE(jsonb_object_agg(fields.key, form_entry.entry_data -> fields.key), '{}'::jsonb)
+		FROM unnest(ARRAY(
+			SELECT f.id::text FROM form_field f
+			WHERE f.admin_user_id = $1 AND f.form_id = $2 AND f.id = ANY($3::integer[])
+		)) AS fields(key)
 		WHERE form_entry.entry_data ? fields.key
 	) AS entry_data`, adminUserId, formId, pq.Array(fieldIds))
 }
@@ -163,24 +163,16 @@ func formEntryFilter(adminUserId, formId, relationship int, conditions []define.
 			return ``, nil, fmt.Errorf("invalid form filter field %d", fieldId)
 		}
 		key := strconv.Itoa(fieldId)
-		raw := func() string { return `entry_data -> ` + bind(key) + `::text` }
-		expression := func() string {
-			return `form_entry_typed_value(` + raw() + `, ` + bind(fieldType) + `::text)`
-		}
 		value := condition.RuleValue1
 		var clause string
 		switch fieldType {
 		case `string`:
 			switch rule {
-			case `empty`:
-				// Only the empty string can convert to an empty string.
-				clause = `entry_data @> jsonb_build_object(` + bind(key) + `::text, ''::text)`
-			case `eq`:
-				// A number or boolean can only convert to a numeric string, "true" or "false".
-				// Use raw string containment for all exact matches and evaluate conversion where needed.
-				clause = `(entry_data @> jsonb_build_object(` + bind(key) + `::text, ` + bind(value) + `::text) OR ((` +
-					bind(value) + `::text IN ('true', 'false') OR ` + bind(value) + `::text ~ '^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$') AND ` +
-					`(` + expression() + ` #>> '{}') = ` + bind(value) + `::text))`
+			case `empty`, `eq`:
+				if rule == `empty` {
+					value = ``
+				}
+				clause = `entry_data @> jsonb_build_object(` + bind(key) + `::text, ` + bind(value) + `::text)`
 			case `neq`, `not_empty`, `contain`, `not_contain`:
 				operator := `<>`
 				switch rule {
@@ -191,38 +183,39 @@ func formEntryFilter(adminUserId, formId, relationship int, conditions []define.
 				case `not_contain`:
 					operator, value = `NOT LIKE`, `%`+value+`%`
 				}
-				clause = `(` + expression() + ` #>> '{}') ` + operator + ` ` + bind(value)
+				clause = `(entry_data ->> ` + bind(key) + `::text) ` + operator + ` ` + bind(value)
 			}
 		case `boolean`:
 			if rule == `true` || rule == `false` {
-				clause = expression() + ` = to_jsonb(` + bind(rule == `true`) + `::boolean)`
+				clause = `entry_data @> jsonb_build_object(` + bind(key) + `::text, ` + bind(rule == `true`) + `::boolean)`
 			}
 		case `integer`, `number`:
 			operator := formComparisonOperators[rule]
 			if operator == `` {
 				break
 			}
-			convertOperand := func(value string) string {
-				return `form_entry_typed_value(to_jsonb(` + bind(value) + `::text), ` + bind(fieldType) + `::text)`
-			}
+			// Validate workflow arguments once, independently of the stored rows.
+			// Invalid inputs produce SQL NULL so only this condition fails to match.
 			operand := func(value string) string {
-				sql := `(SELECT ` + convertOperand(value) + `)`
-				if fieldId == 0 {
-					sql += `::bigint`
+				input := `(VALUES (` + bind(value) + `::text)) AS arg(v)`
+				if fieldType == `number` {
+					return `(SELECT to_jsonb(n) FROM (SELECT (CASE WHEN pg_input_is_valid(v, 'double precision')
+						THEN v END)::double precision AS n FROM ` + input + `) AS parsed WHERE abs(n) < 'Infinity'::double precision)`
 				}
-				return sql
+				integer := `(CASE WHEN pg_input_is_valid(v, 'bigint') THEN v END)::bigint`
+				if fieldId != 0 {
+					integer = `to_jsonb(` + integer + `)`
+				}
+				return `(SELECT ` + integer + ` FROM ` + input + `)`
 			}
-			if fieldId != 0 && fieldType == `integer` && rule == `eq` {
-				// Use GIN for raw matches and only convert rows that store a string at this key.
-				clause = `(entry_data @> (SELECT jsonb_build_object(` + bind(key) + `::text, v.value)` +
-					` FROM (SELECT ` + convertOperand(value) + ` AS value) v WHERE v.value IS NOT NULL) OR (` +
-					`form_entry_string_fields(entry_data) @> jsonb_build_object(` + bind(key) + `::text, true)` +
-					` AND ` + expression() + ` = ` + operand(value) + `))`
+			if fieldId != 0 && rule == `eq` {
+				clause = `entry_data @> (SELECT jsonb_build_object(` + bind(key) + `::text, n)
+					FROM (SELECT ` + operand(value) + ` AS n) AS expected WHERE n IS NOT NULL)`
 				break
 			}
 			lhs := `id`
 			if fieldId != 0 {
-				lhs = expression()
+				lhs = `(entry_data -> ` + bind(key) + `::text)`
 			}
 			clause = lhs + ` ` + operator + ` ` + operand(value)
 			if rule == `between` {

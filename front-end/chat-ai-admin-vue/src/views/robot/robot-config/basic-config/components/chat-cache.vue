@@ -35,6 +35,7 @@
             @blur="onSave"
             :precision="0"
             v-model:value="state.hValue"
+            :disabled="readOnly"
             :min="1"
             :max="72"
             style="width: 55px"
@@ -45,12 +46,13 @@
             @blur="onSave"
             :precision="0"
             v-model:value="state.mValue"
+            :disabled="readOnly"
             :min="1"
             :max="4320"
             style="width: 55px"
             size="small"
           />
-          <a-select v-model:value="state.unix" size="small" style="width: 65px" @change="handleChangeUnix">
+          <a-select :disabled="readOnly" v-model:value="state.unix" size="small" style="width: 65px" @change="handleChangeUnix">
             <a-select-option value="h">{{ t('unit_hour') }}</a-select-option>
             <a-select-option value="m">{{ t('unit_minute') }}</a-select-option>
           </a-select>
@@ -58,12 +60,11 @@
       </div>
     </div>
     <div class="switch-item">
-      <a-button @click="handleCleanCache" size="small">{{ t('btn_clean_cache') }}</a-button>
+      <a-button :disabled="isPreview" @click="handleCleanCache" size="small">{{ t('btn_clean_cache') }}</a-button>
       <a-switch
         @change="handleEdit"
-        :checkedValue="1"
-        :unCheckedValue="0"
-        v-model:checked="formState.cache_switch"
+        :checked="Number(cacheConfig.cache_switch) === 1"
+        :disabled="readOnly"
         :checked-children="t('switch_on')"
         :un-checked-children="t('switch_off')"
       />
@@ -71,22 +72,21 @@
   </edit-box>
 </template>
 <script setup>
-import { ref, reactive, inject, toRaw, watchEffect, watch, createVNode } from 'vue'
+import { computed, reactive, inject, watch, createVNode } from 'vue'
 import EditBox from './edit-box.vue'
 import { cleanRobotChatCache } from '@/api/robot/index'
 import { ExclamationCircleOutlined } from '@ant-design/icons-vue'
 import { message, Modal } from 'ant-design-vue'
 import { useI18n } from '@/hooks/web/useI18n'
+import { useSettingsEdit } from '../settings-edit'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.chat-cache')
 const { t: workspaceT } = useI18n('views.customer-service.index')
 defineProps({ compact: { type: Boolean, default: false } })
 const { robotInfo, updateRobotInfo } = inject('robotInfo')
+const { isPreview, readOnly, edit } = useSettingsEdit()
 
-const formState = reactive({
-  valid_time: '',
-  cache_switch: 0
-})
+const cacheConfig = computed(() => robotInfo.cache_config || {})
 
 const state = reactive({
   unix: 'h',
@@ -96,20 +96,14 @@ const state = reactive({
 })
 
 const onSave = () => {
-  if (state.unix === 'h') {
-    formState.valid_time = state.hValue * 3600
-  } else {
-    formState.valid_time = state.mValue * 60
-  }
-  updateRobotInfo({
-    cache_config: {
-      ...formState
-    }
-  })
+  const value = state.unix === 'h' ? state.hValue * 3600 : state.mValue * 60
+  if (isPreview.value) syncDuration()
+  if (value <= 0 || value === Number(cacheConfig.value.valid_time)) return
+  edit(() => updateRobotInfo({ cache_config: { ...cacheConfig.value, valid_time: value } }))
 }
 
-const handleEdit = () => {
-  onSave()
+const handleEdit = (checked) => {
+  edit(() => updateRobotInfo({ cache_config: { ...cacheConfig.value, cache_switch: Number(checked) } }))
 }
 
 const handleChangeUnix = () => {
@@ -136,24 +130,16 @@ const handleCleanCache = () => {
     }
   })
 }
-watch(
-  () => robotInfo.cache_config,
-  () => {
-    let cache_config = robotInfo.cache_config || {}
-    cache_config = JSON.parse(JSON.stringify(cache_config))
+watch(cacheConfig, syncDuration, { immediate: true, deep: true })
 
-    formState.cache_switch = cache_config.cache_switch
-    formState.valid_time = cache_config.valid_time
-    // 判断 cache_config.valid_time 能不能整除24 能的话 state.unix = h 否则 state.unix = m
-    if (cache_config.valid_time % 3600 == 0) {
-      state.unix = 'h'
-      state.hValue = cache_config.valid_time / 3600
-    } else {
-      state.unix = 'm'
-      state.mValue = parseInt(cache_config.valid_time / 60) || 1440
-    }
-  },
-  { immediate: true, deep: true } // immediate: true 表示立即执行一次
-)
-watchEffect(() => {})
+function syncDuration() {
+  const seconds = Number(cacheConfig.value.valid_time)
+  if (seconds % 3600 === 0) {
+    state.unix = 'h'
+    state.hValue = seconds / 3600
+  } else {
+    state.unix = 'm'
+    state.mValue = Math.floor(seconds / 60) || 1440
+  }
+}
 </script>

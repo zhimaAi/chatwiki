@@ -58,23 +58,25 @@
     <template #extra>
       <template v-if="compact">
         <span class="current-mode" :title="t('label_current_mode') + currentModeText">{{ t('label_current_mode') }}{{ currentModeText }}</span>
-        <a-button size="small" @click="openSettingModal">{{ t('btn_generation_setting') }}</a-button>
+        <a-button :disabled="readOnly" size="small" @click="edit(openSettingModal)">{{ t('btn_generation_setting') }}</a-button>
       </template>
       <a-switch v-if="!compact"
-        @change="handleEdit"
+        @change="changeGuideSwitch"
         checkedValue="true"
         unCheckedValue="false"
-        v-model:checked="robotInfo.enable_question_guide"
+        :checked="robotInfo.enable_question_guide"
+        :disabled="readOnly"
         :checked-children="t('btn_on')"
         :un-checked-children="t('btn_off')"
       />
     </template>
     <template #switch>
       <a-switch v-if="compact"
-        @change="handleEdit"
+        @change="changeGuideSwitch"
         checkedValue="true"
         unCheckedValue="false"
-        v-model:checked="robotInfo.enable_question_guide"
+        :checked="robotInfo.enable_question_guide"
+        :disabled="readOnly"
         :checked-children="t('btn_on')"
         :un-checked-children="t('btn_off')"
       />
@@ -83,18 +85,19 @@
       <div class="robot-prompt" :title="t('msg_guide_description', { num: robotInfo.question_guide_num })">
         <span>{{ descriptionParts[0] }}</span>
         <a-input-number
-          v-model:value="robotInfo.question_guide_num"
+          v-model:value="guideNum"
+          :disabled="readOnly"
           class="guide-num-input"
           size="small"
           :precision="0"
           :min="1"
           :max="10"
-          @blur="handleEdit"
+          @blur="saveGuideNum"
         />
         <span>{{ descriptionParts[1] }}</span>
       </div>
       <div class="guide-action-row" v-if="!compact">
-        <a-button @click="openSettingModal">{{ t('btn_generation_setting') }}</a-button>
+        <a-button :disabled="readOnly" @click="edit(openSettingModal)">{{ t('btn_generation_setting') }}</a-button>
         <span>{{ t('label_current_mode') }}{{ currentModeText }}</span>
       </div>
     </div>
@@ -152,12 +155,13 @@
   </edit-box>
 </template>
 <script setup>
-import { ref, reactive, inject, computed } from 'vue'
+import { ref, reactive, inject, computed, watch } from 'vue'
 import { message, Modal as AntModal } from 'ant-design-vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import EditBox from './edit-box.vue'
 import SettingsDialog from '@/views/customer-service/basic-settings/components/settings-dialog.vue'
 import { saveConfigurationPatch } from '@/views/customer-service/basic-settings/configuration'
+import { useSettingsEdit } from '../settings-edit'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.suggested-issues')
 const { t: commonT } = useI18n('views.customer-service.index')
@@ -166,6 +170,9 @@ const saving = ref(false)
 const saveFailed = ref(false)
 
 const { robotInfo, updateRobotInfo } = inject('robotInfo')
+const { isPreview, readOnly, edit } = useSettingsEdit()
+const guideNum = ref(robotInfo.question_guide_num)
+watch(() => robotInfo.question_guide_num, value => { guideNum.value = value })
 const props = defineProps({
   compact: { type: Boolean, default: false },
   robotList: {
@@ -244,8 +251,21 @@ const handleSaveSetting = async () => {
   finally { saving.value = false }
 }
 
-const handleEdit = () => {
-  updateRobotInfo({});
+function changeGuideSwitch(checked) {
+  edit(() => {
+    robotInfo.enable_question_guide = checked
+    return updateRobotInfo({ enable_question_guide: checked })
+  })
+}
+function saveGuideNum() {
+  const value = guideNum.value
+  if (isPreview.value || value == null) guideNum.value = robotInfo.question_guide_num
+  if (value != null && value !== robotInfo.question_guide_num) {
+    edit(() => {
+      robotInfo.question_guide_num = value
+      return updateRobotInfo({ question_guide_num: value })
+    })
+  }
 }
 </script>
 

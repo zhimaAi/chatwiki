@@ -116,10 +116,15 @@ func SaveUnknownIssueSummaryRecord(lang string, adminUserId int, robot msql.Para
 	}
 	triggerDay := cast.ToString(tool.GetYmd(0))
 	m := msql.Model(`chat_ai_unknown_issue_summary`, define.Postgres)
+	dims, err := embeddingDims(embedding)
+	if err != nil {
+		logs.Error(err.Error())
+		return
+	}
 	summary, err := m.Where(`admin_user_id`, cast.ToString(adminUserId)).
 		Where(`robot_id`, robot[`id`]).Where(`trigger_day`, triggerDay).
-		Where(`vector_dims(embedding)`, cast.ToString(len(strings.Split(embedding, `,`)))).
-		Field(fmt.Sprintf(`max(1-(embedding<=>'%s')) as similarity`, embedding)).
+		Where(`vector_dims(embedding)`, cast.ToString(dims)).
+		Field(`max(1-(embedding<=>$1::vector)) as similarity`, embedding).
 		Group(`id`).Order(`similarity DESC`).Field(`id,question,unknown_list`).Find()
 	if err != nil {
 		logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())

@@ -44,7 +44,7 @@ func GetDocToSkillTaskList(lang string, adminUserId int, filter define.DocToSkil
 	}
 	m := msql.Model(define.TableDocToSkillTask, define.Postgres)
 	m.Where(`admin_user_id`, cast.ToString(adminUserId)).
-		Field(`id,task_batch,source_files,custom_prompt,model_config_id,use_model,temperature,max_token,operation_type,online_ocr,version,status,skill_name,skill_description,file_name,file_url,file_size,err_msg,start_time,end_time,create_time,update_time`)
+		Field(`id,task_batch,source_files,model_config_id,use_model,temperature,max_token,operation_type,online_ocr,version,status,skill_name,skill_description,file_name,file_url,file_size,err_msg,start_time,end_time,create_time,update_time`)
 	if filter.Status != -1 {
 		m.Where(`status`, cast.ToString(filter.Status))
 	}
@@ -96,7 +96,6 @@ func CreateDocToSkillTask(lang string, adminUserId int, params define.DocToSkill
 		`admin_user_id`:   adminUserId,
 		`task_batch`:      uuid.NewString(),
 		`source_files`:    sourceJson,
-		`custom_prompt`:   strings.TrimSpace(params.CustomPrompt),
 		`model_config_id`: params.ModelConfigId,
 		`use_model`:       strings.TrimSpace(params.UseModel),
 		`temperature`:     temperature,
@@ -277,7 +276,6 @@ func UpdateDocToSkillTask(lang string, adminUserId int, params define.DocToSkill
 		Update(msql.Datas{
 			`task_batch`:           uuid.NewString(),
 			`pending_source_files`: pendingJson,
-			`custom_prompt`:        strings.TrimSpace(params.CustomPrompt),
 			`model_config_id`:      params.ModelConfigId,
 			`use_model`:            strings.TrimSpace(params.UseModel),
 			`temperature`:          temperature,
@@ -408,10 +406,14 @@ func RunDocToSkillTask(id int64) (returnErr error) {
 	if id <= 0 {
 		return errors.New(`invalid doc-to-skill task id`)
 	}
+	var saved bool
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			panicErr := fmt.Errorf(`Book2Skill task panic: %v`, recovered)
 			logs.Error(`task:%d,err:%s`, id, panicErr.Error())
+			if saved {
+				return
+			}
 			_ = finishDocToSkillTask(id, define.DocToSkillTaskStatusFailed, msql.Datas{`err_msg`: panicErr.Error()})
 			returnErr = panicErr
 		}
@@ -419,7 +421,8 @@ func RunDocToSkillTask(id int64) (returnErr error) {
 	if _, loaded := runningDocToSkillTasks.LoadOrStore(id, struct{}{}); loaded {
 		return nil
 	}
-	defer runningDocToSkillTasks.Delete(id)
+	release := sync.OnceFunc(func() { runningDocToSkillTasks.Delete(id) })
+	defer release()
 	info, err := getDocToSkillTaskRow(0, id)
 	if err != nil || len(info) == 0 {
 		return err
@@ -489,7 +492,6 @@ func RunDocToSkillTask(id int64) (returnErr error) {
 		Temperature:     cast.ToFloat32(info[`temperature`]),
 		MaxToken:        cast.ToInt(info[`max_token`]),
 		SourceFiles:     prepared,
-		CustomPrompt:    info[`custom_prompt`],
 		StopKey:         stopKey,
 		OperationType:   cast.ToInt(info[`operation_type`]),
 		OnlineOcr:       onlineOcr,
@@ -538,7 +540,16 @@ func RunDocToSkillTask(id int64) (returnErr error) {
 		finishData[`pending_source_files`] = ``
 		finishData[`version`] = cast.ToInt(info[`version`]) + 1
 	}
-	return finishDocToSkillTask(id, define.DocToSkillTaskStatusSucceed, finishData)
+	err = finishDocToSkillTask(id, define.DocToSkillTaskStatusSucceed, finishData, &saved)
+	if err != nil || !saved {
+		return err
+	}
+	// A new batch can start while this one syncs the installed skill.
+	release()
+	if isUpdate {
+		syncGeneratedSkillUpdate(adminUserId, `doc`, id, result.ZipPath, skillName, skillDescription)
+	}
+	return nil
 }
 
 func buildDocToSkillRuntimeEnv(adminUserId int, onlineOcr bool) map[string]string {
@@ -588,7 +599,7 @@ func getDocToSkillTaskRow(adminUserId int, id int64) (msql.Params, error) {
 func buildDocToSkillTaskItem(row msql.Params, withLog bool) define.DocToSkillTaskItem {
 	item := define.DocToSkillTaskItem{
 		ID: cast.ToInt64(row[`id`]), TaskBatch: row[`task_batch`], SourceFiles: decodeDocToSkillSourceFiles(row[`source_files`]),
-		CustomPrompt: row[`custom_prompt`], ModelConfigId: cast.ToInt(row[`model_config_id`]), UseModel: row[`use_model`],
+		ModelConfigId: cast.ToInt(row[`model_config_id`]), UseModel: row[`use_model`],
 		Temperature: cast.ToFloat32(row[`temperature`]), MaxToken: cast.ToInt(row[`max_token`]),
 		OperationType: cast.ToInt(row[`operation_type`]), OnlineOcr: cast.ToBool(row[`online_ocr`]), Version: cast.ToInt(row[`version`]),
 		Status:    cast.ToInt(row[`status`]),
@@ -727,7 +738,7 @@ func setDocToSkillTaskStopped(id int64, taskBatch string, debugLog []any) error 
 	return err
 }
 
-func finishDocToSkillTask(id int64, status int, data msql.Datas) error {
+func finishDocToSkillTask(id int64, status int, data msql.Datas, saved ...*bool) error {
 	data[`status`] = status
 	data[`end_time`] = tool.Time2Int()
 	data[`update_time`] = tool.Time2Int()
@@ -736,6 +747,9 @@ func finishDocToSkillTask(id int64, status int, data msql.Datas) error {
 	if err != nil {
 		logs.Error(`sql:%s,err:%s`, m.GetLastSql(), err.Error())
 		return err
+	}
+	if len(saved) > 0 {
+		*saved[0] = affected > 0
 	}
 	if affected == 0 {
 		info, queryErr := getDocToSkillTaskRow(0, id)

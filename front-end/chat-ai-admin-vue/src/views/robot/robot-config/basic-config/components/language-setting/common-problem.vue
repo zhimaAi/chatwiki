@@ -58,6 +58,7 @@
         <div class="header-right">
           <a-switch
             @change="handleChangeStatus"
+            :disabled="readOnly"
             class="switch-item"
             checkedValue="true"
             unCheckedValue="false"
@@ -66,19 +67,20 @@
             :un-checked-children="t('switch_off')"
           />
           <a-divider type="vertical" />
-          <a-button type="primary" size="small" @click="open">{{ t('btn_add') }}</a-button>
+          <a-button :disabled="readOnly" type="primary" size="small" @click="requestEdit(open)">{{ t('btn_add') }}</a-button>
         </div>
       </div>
       <div class="empty-box" v-if="common_question_list.length == 0">
         <img src="@/assets/empty.png" alt="" />
         <div class="title">{{ t('empty_no_data') }}</div>
         <div class="desc">{{ t('empty_desc') }}</div>
-        <a-button @click="open" type="primary">{{ t('btn_add_now') }}</a-button>
+        <a-button :disabled="readOnly" @click="requestEdit(open)" type="primary">{{ t('btn_add_now') }}</a-button>
       </div>
       <div class="lists-box" v-else>
         <draggable
           v-model="common_question_list_show"
           handle=".drag-btn"
+          :disabled="isPreview"
           item-key="index"
           @end="onDragEnd"
         >
@@ -87,8 +89,8 @@
               <span class="drag-btn"><svg-icon name="drag" /></span>
               <div class="title">{{ element }}</div>
               <div class="opration-box">
-                <EditOutlined @click="edit(element, index)" />
-                <CloseCircleOutlined @click="delQuestion(index)" />
+                <EditOutlined v-if="!readOnly" @click="requestEdit(() => edit(element, index))" />
+                <CloseCircleOutlined v-if="!readOnly" @click="requestEdit(() => delQuestion(index))" />
               </div>
             </div>
           </template>
@@ -145,6 +147,7 @@ import { languageMapList } from './languageMap'
 
 import { useRobotStore } from '@/stores/modules/robot'
 import { saveRobotLangConfigs } from '@/api/robot/index'
+import { useSettingsEdit } from '../../settings-edit'
 const customerContext = inject('customerRobotContext', null)
 const draftContext = inject('robotDraftContext', null)
 
@@ -159,8 +162,10 @@ const lang_key = ref('zh-CN')
 const moreLanguageOpen = ref(false)
 const enabledMoreLanguageKeys = ref(getLocalEnabledMoreLanguageKeys())
 const robotStore = useRobotStore()
+const { robotInfo } = inject('robotInfo', robotStore)
+const { isPreview, readOnly, edit: requestEdit } = useSettingsEdit()
 const multiLangConfigs = computed(() => {
-  return robotStore.robotInfo.multi_lang_configs || []
+  return robotInfo.multi_lang_configs || []
 })
 
 const defaultLanguageList = computed(() => {
@@ -342,6 +347,9 @@ const handleSave = () => {
   })
 }
 const handleChangeStatus = (val) => {
+  requestEdit(() => saveCommonQuestionStatus(val))
+}
+function saveCommonQuestionStatus(val) {
   let newItem = {
     ...currentMultiLangConfig.value,
     enable_common_question: val
