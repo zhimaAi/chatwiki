@@ -632,20 +632,17 @@ func statDailyRequestLibraryTip(adminUserId int, robot msql.Params, appType, app
 }
 
 func StatAiTipAnalyse(userId, robotId int, startDate, endDate, lang, appType, appId string) (map[string]any, error) {
-	types := fmt.Sprintf(`%d,%d`, StatsTypeDailyAiMsgCount, StatsTypeDailyLibraryTipCount)
-	condition := fmt.Sprintf(`admin_user_id = %d and robot_id = %d and type in(%s) 
-		and date >= '%s' and date <= '%s'`, userId, robotId, types, startDate, endDate)
-	if len(appType) > 0 {
-		condition = condition + fmt.Sprintf(`and app_type = '%s'`, appType)
-	}
-	if len(appId) > 0 {
-		condition = condition + fmt.Sprintf(`and app_id = '%s'`, appId)
-	}
 	m := msql.Model(`llm_request_daily_stats`, define.Postgres).
-		Where(condition).
-		Group(`date,type`).
-		Order(`date asc`).
-		Field(`date,sum(amount) as amount,type`)
+		Where(`admin_user_id`, cast.ToString(userId)).Where(`robot_id`, cast.ToString(robotId)).
+		WhereIn(`type`, StatsTypeDailyAiMsgCount, StatsTypeDailyLibraryTipCount).
+		Where(`date`, `>=`, startDate).Where(`date`, `<=`, endDate).
+		Group(`date,type`).Order(`date asc`).Field(`date,sum(amount) as amount,type`)
+	if appType != "" {
+		m.Where(`app_type`, appType)
+	}
+	if appId != "" {
+		m.Where(`app_id`, appId)
+	}
 	result, err := m.Select()
 	if err != nil {
 		logs.Error(err.Error())

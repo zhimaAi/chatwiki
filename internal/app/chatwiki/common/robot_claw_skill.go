@@ -1230,3 +1230,31 @@ func copyDir(src, dest string) error {
 		return copyFile(path, target)
 	})
 }
+
+// syncGeneratedSkillUpdate only replaces skills already installed by this admin.
+func syncGeneratedSkillUpdate(adminUserId int, taskType string, taskID int64, zipPath, skillName, description string) {
+	key := define.LockPreKey + `ClawbotUserSkill.` + cast.ToString(adminUserId)
+	deadline := time.Now().Add(10 * time.Second)
+	for !lib_redis.AddLock(define.Redis, key, 5*time.Minute) {
+		if time.Now().After(deadline) {
+			logs.Error(`sync generated skill locked, admin=%d type=%s task=%d skill=%s`, adminUserId, taskType, taskID, skillName)
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	defer lib_redis.UnLock(define.Redis, key)
+
+	// InstallUserClawbotSkillZip also creates missing skills, so check before overwriting.
+	existing, err := getUserClawbotSkillTarget(adminUserId, 0, skillName)
+	if err != nil {
+		logs.Error(`find generated skill failed, admin=%d type=%s task=%d skill=%s: %v`, adminUserId, taskType, taskID, skillName, err)
+		return
+	}
+	if len(existing) == 0 {
+		return
+	}
+	_, errKey, err := InstallUserClawbotSkillZip(adminUserId, filepath.Base(zipPath), zipPath, skillName, description, true)
+	if err != nil || errKey != `` {
+		logs.Error(`sync generated skill failed, admin=%d type=%s task=%d skill=%s skill_id=%s errKey=%s err=%v`, adminUserId, taskType, taskID, skillName, existing[`id`], errKey, err)
+	}
+}

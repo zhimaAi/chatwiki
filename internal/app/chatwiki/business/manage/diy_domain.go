@@ -39,7 +39,8 @@ func SaveDiyDomain(c *gin.Context) {
 		common.FmtError(c, `param_err`, middlewares.GetValidateErr(req, err, common.GetLang(c)).Error())
 		return
 	}
-	if strings.Contains(strings.ToLower(req.Url), `chatwiki.com`) {
+	uri, err := ParseUrl(req.Url)
+	if err != nil || lib_web.ValidateDiyDomain(uri) != nil || strings.Contains(strings.ToLower(req.Url), `chatwiki.com`) {
 		common.FmtError(c, `param_invalid`, `url`)
 		return
 	}
@@ -52,11 +53,6 @@ func SaveDiyDomain(c *gin.Context) {
 		})
 	} else {
 		// http request to write files
-		uri, err := ParseUrl(req.Url)
-		if err != nil {
-			common.FmtError(c, `param_invalid`, `url`)
-			return
-		}
 		if strings.Contains(req.Url, `http://`) {
 			body := map[string]string{
 				`url`:   uri,

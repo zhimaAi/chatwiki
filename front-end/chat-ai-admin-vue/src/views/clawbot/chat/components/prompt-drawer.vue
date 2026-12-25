@@ -55,7 +55,7 @@
             </button>
             <button class="action-btn" type="button" :disabled="props.loading" @click="handleSave">
               <a-spin v-if="props.loading" size="small" />
-              <template v-else>{{ t('btn_save') }}</template>
+              <template v-else>{{ props.applyLabel || t('btn_save') }}</template>
             </button>
           </template>
           <button v-else class="action-btn" type="button" @click="handleStartEdit">
@@ -81,6 +81,7 @@
         >
           <template #dropdown="{ options, select, cardOptions, selectCard, close }">
             <SlashPopupPanel
+              :readonly-variables="!!props.robot.previewVariables"
               :options="options"
               :cardOptions="cardOptions"
               :select="select"
@@ -131,6 +132,7 @@ const props = defineProps({
     type: String,
     default: ''
   },
+  applyLabel: String,
   loading: {
     type: Boolean,
     default: false
@@ -240,7 +242,7 @@ const loadChatVariables = async () => {
   chatVariables.value = []
   if (!robotKey) return
   try {
-    const res = await getChatVariables({ robot_key: robotKey })
+    const res = await getChatVariables({ robot_key: robotKey, with_draft: 1 })
     if (requestVersion === variableRequestVersion && robotKey === props.robotKey) {
       const list = res.data || []
       chatVariables.value = list
@@ -262,7 +264,8 @@ watch(
     if (open) {
       editing.value = false
       draftPrompt.value = props.prompt || ''
-      loadChatVariables()
+      if (props.robot.previewVariables) chatVariables.value = props.robot.previewVariables
+      else loadChatVariables()
       miniCardStore.fetchCardList()
     }
   }

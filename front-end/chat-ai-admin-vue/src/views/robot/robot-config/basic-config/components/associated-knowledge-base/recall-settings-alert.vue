@@ -539,7 +539,8 @@ const getMetaList = () => {
 
 const getChatVars = () => {
   getChatVariables({
-    robot_key: robotInfo.value.robot_key
+    robot_key: robotInfo.value.robot_key,
+    with_draft: 1
   }).then(res => {
     const typeMap = {
       input_string: 'string',

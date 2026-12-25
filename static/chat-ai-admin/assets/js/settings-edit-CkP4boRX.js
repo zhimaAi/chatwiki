@@ -1,0 +1,1 @@
+import{O as a,c as o}from"./vue-chunks-0EgostVh.js";function i(){const e=a("robotReleaseSettings",null),t=o(()=>!!(e!=null&&e.selection.value)),n=o(()=>t.value&&!e.canEdit.value);return{isPreview:t,readOnly:n,edit:(e==null?void 0:e.requestEdit)||(u=>u())}}export{i as u};

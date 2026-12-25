@@ -1,80 +1,86 @@
 <template>
   <div ref="rootRef" class="chat-model-select">
-    <button class="chat-model-trigger" type="button" :disabled="disabled" @click="toggleOpen">
+    <button ref="triggerRef" class="chat-model-trigger" type="button" :disabled="disabled"
+      :aria-expanded="open" @click="toggleOpen" @keydown="handlePopupKeydown">
       <span>{{ triggerLabel }}</span>
       <DownOutlined class="trigger-arrow" :class="{ open }" />
     </button>
 
-    <div v-if="open" class="chat-model-panel">
-      <BackupModelLabel v-if="modelType === 'LLM'" label="" class="panel-backup-notice" />
-      <div class="panel-search">
-        <SearchOutlined class="panel-search-icon" />
-        <input
-          v-model.trim="keyword"
-          class="panel-search-input"
-          type="text"
-          :placeholder="t('ph_search_model')"
-        />
-      </div>
-
-      <div class="panel-content">
-        <div class="provider-list-wrapper">
-          <div class="provider-list">
-            <button
-              v-for="provider in filteredProviders"
-              :key="provider.id"
-              type="button"
-              class="provider-item"
-              :class="{ active: provider.id === selectedProviderId }"
-              @click="selectedProviderId = provider.id"
-            >
-              <div class="provider-info">
-                <img v-if="provider.model_icon_url" class="provider-icon" :src="provider.model_icon_url" alt="" />
-                <span v-else class="provider-icon fallback">{{ getProviderFallback(provider) }}</span>
-                <span class="provider-name">{{ provider.providerName }}</span>
-              </div>
-              <span class="provider-count">{{ provider.children.length }}</span>
-            </button>
-          </div>
+    <!-- The history preview scrolls independently and would clip an in-place popup. -->
+    <Teleport to="body" :disabled="!viewportPopup">
+      <div v-if="open" ref="panelRef" class="chat-model-panel" :class="{ 'viewport-popup': viewportPopup }"
+        :style="viewportPopup ? panelPosition : null" @keydown="handlePopupKeydown">
+        <BackupModelLabel v-if="modelType === 'LLM'" label="" class="panel-backup-notice" />
+        <div class="panel-search">
+          <SearchOutlined class="panel-search-icon" />
+          <input
+            ref="searchRef"
+            v-model.trim="keyword"
+            class="panel-search-input"
+            type="text"
+            :placeholder="t('ph_search_model')"
+          />
         </div>
 
-        <div class="model-section">
-          <div class="model-list">
-            <button
-              v-for="model in visibleModels"
-              :key="model.key"
-              type="button"
-              class="model-item"
-              :class="{ active: isSelectedModel(model) }"
-              @click="handleSelectModel(model)"
-            >
-              <span class="model-name">{{ model.label || model.show_model_name || model.name }}</span>
-              <CheckOutlined v-if="isSelectedModel(model)" class="model-check" />
-            </button>
-
-            <div v-if="!visibleModels.length" class="model-empty">{{ t('msg_no_models') }}</div>
-          </div>
-
-          <div class="panel-footer">
-            <slot name="add-model" :onClick="handleAddModel">
+        <div class="panel-content">
+          <div class="provider-list-wrapper">
+            <div class="provider-list">
               <button
-                class="add-model-btn"
+                v-for="provider in filteredProviders"
+                :key="provider.id"
                 type="button"
-                @click="handleAddModel"
+                class="provider-item"
+                :class="{ active: provider.id === selectedProviderId }"
+                @click="selectedProviderId = provider.id"
               >
-                <PlusOutlined class="add-model-icon" />
-                <span>{{ t('btn_add_model') }}</span>
+                <div class="provider-info">
+                  <img v-if="provider.model_icon_url" class="provider-icon" :src="provider.model_icon_url" alt="" />
+                  <span v-else class="provider-icon fallback">{{ getProviderFallback(provider) }}</span>
+                  <span class="provider-name">{{ provider.providerName }}</span>
+                </div>
+                <span class="provider-count">{{ provider.children.length }}</span>
               </button>
-            </slot>
+            </div>
+          </div>
+
+          <div class="model-section">
+            <div class="model-list">
+              <button
+                v-for="model in visibleModels"
+                :key="model.key"
+                type="button"
+                class="model-item"
+                :class="{ active: isSelectedModel(model) }"
+                @click="handleSelectModel(model)"
+              >
+                <span class="model-name">{{ model.label || model.show_model_name || model.name }}</span>
+                <CheckOutlined v-if="isSelectedModel(model)" class="model-check" />
+              </button>
+
+              <div v-if="!visibleModels.length" class="model-empty">{{ t('msg_no_models') }}</div>
+            </div>
+
+            <div class="panel-footer">
+              <slot name="add-model" :onClick="handleAddModel">
+                <button
+                  class="add-model-btn"
+                  type="button"
+                  @click="handleAddModel"
+                >
+                  <PlusOutlined class="add-model-icon" />
+                  <span>{{ t('btn_add_model') }}</span>
+                </button>
+              </slot>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </Teleport>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { CheckOutlined, DownOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons-vue'
 import { useI18n } from '@/hooks/web/useI18n'
@@ -106,6 +112,7 @@ const props = defineProps({
     type: [String, Number],
     default: ''
   },
+  viewportPopup: Boolean,
   placeholder: {
     type: String,
     default: ''
@@ -114,6 +121,10 @@ const props = defineProps({
 
 const router = useRouter()
 const rootRef = ref(null)
+const triggerRef = ref(null)
+const panelRef = ref(null)
+const searchRef = ref(null)
+const panelPosition = ref({})
 const open = ref(false)
 const keyword = ref('')
 const providerList = ref([])
@@ -232,12 +243,59 @@ const isSelectedModel = (model) => {
   return model.model_config_id === innerModeId.value && model.name === innerModeName.value
 }
 
-const toggleOpen = () => {
+const positionPanel = () => {
+  const { left, top, bottom } = triggerRef.value.getBoundingClientRect()
+  const { clientWidth, clientHeight } = document.documentElement
+  const inset = 8
+  const width = Math.min(520, clientWidth - inset * 2)
+  const below = clientHeight - bottom - inset * 2
+  const above = top - inset * 2
+  const opensDown = below >= 280 || below >= above
+  panelPosition.value = {
+    left: `${Math.max(inset, Math.min(left, clientWidth - width - inset))}px`,
+    width: `${width}px`,
+    ...(opensDown ? { top: `${bottom + inset}px`, bottom: 'auto' } : { bottom: `${clientHeight - top + inset}px` }),
+    maxHeight: `${Math.max(0, opensDown ? below : above)}px`
+  }
+}
+
+const closeOnAncestorScroll = (event) => {
+  if (event.target.contains?.(triggerRef.value)) open.value = false
+}
+
+watch(open, (visible, _, onCleanup) => {
+  if (!visible || !props.viewportPopup) return
+  window.addEventListener('resize', positionPanel)
+  window.addEventListener('scroll', closeOnAncestorScroll, true)
+  onCleanup(() => {
+    window.removeEventListener('resize', positionPanel)
+    window.removeEventListener('scroll', closeOnAncestorScroll, true)
+  })
+})
+
+const handlePopupKeydown = (event) => {
+  if (!props.viewportPopup || !open.value) return
+  if (event.key === 'Tab' && !event.shiftKey && event.target === triggerRef.value) {
+    event.preventDefault()
+    searchRef.value?.focus({ preventScroll: true })
+    return
+  }
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  open.value = false
+  triggerRef.value.focus({ preventScroll: true })
+}
+
+const toggleOpen = (event) => {
   if (props.disabled) {
     return
   }
 
   open.value = !open.value
+  if (props.viewportPopup && open.value) {
+    positionPanel()
+    if (event.detail === 0) nextTick(() => searchRef.value?.focus({ preventScroll: true }))
+  }
 }
 
 const handleSelectModel = (model) => {
@@ -255,6 +313,7 @@ const handleSelectModel = (model) => {
   emit('change', model)
 
   open.value = false
+  if (props.viewportPopup) triggerRef.value.focus({ preventScroll: true })
 }
 
 const handleAddModel = () => {
@@ -285,7 +344,7 @@ const getModelList = async () => {
 }
 
 const handleDocumentClick = (event) => {
-  if (!rootRef.value?.contains(event.target)) {
+  if (!rootRef.value?.contains(event.target) && !panelRef.value?.contains(event.target)) {
     open.value = false
   }
 }
@@ -357,6 +416,20 @@ onUnmounted(() => {
   background: #fff;
   box-shadow: 0 12px 40px -8px rgba(15, 23, 42, 0.18);
   box-sizing: border-box;
+}
+
+.chat-model-panel.viewport-popup {
+  position: fixed;
+  z-index: 1050;
+  overflow-y: auto;
+
+  .panel-content {
+    min-height: 100px;
+  }
+
+  .provider-list-wrapper {
+    width: min(152px, 42%);
+  }
 }
 
 .panel-backup-notice {

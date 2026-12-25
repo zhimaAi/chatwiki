@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/spf13/cast"
 	"github.com/zhimaAi/go_tools/msql"
 	"github.com/zhimaAi/go_tools/tool"
@@ -236,7 +237,7 @@ func GetRobotSubscribeReplyListWithFilter(adminUserId int, appid, ruleType, repl
 	// Query by reply type
 	if replyType != "" {
 		// Query using PostgreSQL's jsonb operator
-		model.Where("reply_type ?| array['" + replyType + "']")
+		model.WhereRaw(`reply_type ?| ARRAY[$1]::text[]`, replyType)
 	}
 
 	// Add pagination
@@ -267,7 +268,7 @@ func CheckSubscribeSourceRepeatedlyEnable(ruleType string, subscribeSource []str
 
 	if len(subscribeSource) > 0 {
 		// Use PostgreSQL array overlap operator to check for duplicate subscribe_source
-		model.Where("subscribe_source ?| array['" + strings.Join(subscribeSource, `','`) + "']")
+		model.WhereRaw(`subscribe_source ?| $1::text[]`, pq.Array(subscribeSource))
 	}
 
 	checkUseRule, err := model.Find()

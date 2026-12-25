@@ -120,7 +120,7 @@
                 </a-flex>
               </template>
               <template v-else>
-                <a-button @click="handleEdit(true)" size="small">{{ t('btn_edit') }}</a-button>
+                <a-button :disabled="readOnly" @click="edit(() => handleEdit(true))" size="small">{{ t('btn_edit') }}</a-button>
               </template>
             </div>
           </slot>
@@ -137,6 +137,7 @@
 </template>
 <script setup>
 import { useI18n } from '@/hooks/web/useI18n'
+import { useSettingsEdit } from '../settings-edit'
 
 const emit = defineEmits(['update:isEdit', 'save', 'edit'])
 
@@ -163,6 +164,7 @@ const props = defineProps({
 })
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.edit-box')
+const { readOnly, edit } = useSettingsEdit()
 
 const handleEdit = (val) => {
   emit('edit')

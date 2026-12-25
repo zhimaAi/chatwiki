@@ -41,7 +41,7 @@
           >{{ t('msg_current_type')
           }}{{ currentPromptType == 1 ? t('msg_structured_prompt') : t('msg_custom_prompt') }}</span
         >
-        <a-button size="small" @click="handleEdit">{{ t('btn_edit') }}</a-button>
+        <a-button :disabled="readOnly" size="small" @click="edit(handleEdit)">{{ t('btn_edit') }}</a-button>
       </div>
     </div>
     <div :class="{ 'workspace-editor-surface': props.dialogMode }">
@@ -363,6 +363,7 @@ import MiniCardFormModal from '@/components/mini-card/mini-card-form-modal.vue'
 import PromptVariableInput from '@/views/customer-service/basic-settings/components/prompt-variable-input.vue'
 import WorkspaceAiPrompt from '@/views/customer-service/basic-settings/components/ai-prompt-dialog.vue'
 import { getPromptOptions } from '@/views/customer-service/basic-settings/prompt-tokens'
+import { useSettingsEdit } from '../settings-edit'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.system-prompt-words')
 const { t: workspaceT } = useI18n('views.customer-service.index')
@@ -371,6 +372,7 @@ const miniCardStore = useMiniCardStore()
 const isEdit = ref(false)
 const isSaving = ref(false)
 const { robotInfo, updateRobotInfo } = inject('robotInfo')
+const { readOnly, edit } = useSettingsEdit()
 const props = defineProps({
   dialogMode: { type: Boolean, default: false },
   robotList: {
@@ -395,8 +397,8 @@ const imgDiySwitch = ref(false)
 const promptBoxRef = ref(null)
 const getAtInputPopupContainer = () => props.dialogMode ? document.body : promptBoxRef.value || document.body
 const promptInputComponent = computed(() => props.dialogMode ? PromptVariableInput : AtInput)
-const workspaceInputProps = computed(() => props.dialogMode ? { cardOptions: miniCardOptions.value, getPopupContainer: () => document.body, onAddTag: handleOpenModal, onAddCard: handleAddMiniCard, onEditCard: handleEditMiniCard } : {})
-const workspaceTokenOptions = computed(() => getPromptOptions(robotStore.chatVariables, miniCardStore.cardList))
+const workspaceInputProps = computed(() => props.dialogMode ? { readonlyVariables: !!robotInfo.previewVariables, cardOptions: miniCardOptions.value, getPopupContainer: () => document.body, onAddTag: handleOpenModal, onAddCard: handleAddMiniCard, onEditCard: handleEditMiniCard } : {})
+const workspaceTokenOptions = computed(() => getPromptOptions(robotInfo.previewVariables ?? robotStore.chatVariables, miniCardStore.cardList))
 
 
 const atInputRefs = reactive({})
@@ -432,7 +434,7 @@ const systemVariables = [
 
 const chatVariables = computed(() => {
   if (props.dialogMode) return workspaceTokenOptions.value.variables
-  let list = robotStore.chatVariables
+  let list = robotInfo.previewVariables ?? robotStore.chatVariables
   const customVariables = list.map((item) => {
     let label = item.variable_key + '（' + item.variable_name + '）'
     let value = `【chat_variable:${item.variable_key}】`
@@ -464,7 +466,7 @@ const miniCardOptions = computed(() => {
 Promise.resolve(miniCardStore.fetchCardList()).catch(() => {})
 
 watch(
-  () => chatVariables,
+  () => chatVariables.value,
   () => {
     if (props.dialogMode) return
     setTimeout(() => {
@@ -541,15 +543,15 @@ watch(
   () => robotInfo,
   () => {
     formState.prompt = robotInfo.prompt
-    formState.prompt_struct = JSON.parse(JSON.stringify(robotInfo.prompt_struct))
+    formState.prompt_struct = JSON.parse(JSON.stringify(robotInfo.prompt_struct?.output ? robotInfo.prompt_struct : robotInfo.prompt_struct_default))
     prompt_struct_default.value = robotInfo.prompt_struct_default
-    // prompt_type.value = robotInfo.prompt_type
+    prompt_type.value = robotInfo.prompt_type
   },
   { immediate: true, deep: true }
 )
 
 watch(
-  () => formState.prompt_struct.output.describe,
+  () => formState.prompt_struct?.output?.describe || '',
   (val) => {
     outSwitch.value = checkStringContains(val, PromptDefaultReplyMarkdown)
     imgSwitch.value = checkStringContains(val, PromptDefaultAnswerImage)
@@ -558,7 +560,7 @@ watch(
 )
 
 watch(
-  () => formState.prompt,
+  () => formState.prompt || '',
   (val) => {
     outDiySwitch.value = checkStringContains(val, PromptDefaultReplyMarkdown)
     imgDiySwitch.value = checkStringContains(val, PromptDefaultAnswerImage)
@@ -718,7 +720,7 @@ const handleEdit = () => {
 
 const onCancel = async () => {
   formState.prompt = robotInfo.prompt
-  formState.prompt_struct = JSON.parse(JSON.stringify(robotInfo.prompt_struct))
+  formState.prompt_struct = JSON.parse(JSON.stringify(robotInfo.prompt_struct?.output ? robotInfo.prompt_struct : robotInfo.prompt_struct_default))
   prompt_type.value = robotInfo.prompt_type
   isEdit.value = false
   await nextTick()

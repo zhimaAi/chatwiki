@@ -4,6 +4,7 @@ package common
 
 import (
 	"chatwiki/internal/app/chatwiki/define"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -25,22 +26,39 @@ func GetVectorDims(embedding string) int {
 	}
 }
 
-func VectorRecall(libraryIds, embedding string, size int) ([]msql.Params, error) {
-	fetchSize := 10 * size // Since one segment corresponds to multiple vector indexes, ten times recall is used
-	vectorDims := GetVectorDims(embedding)
-	var embeddingKey = `embedding`
-	var dimsSql = fmt.Sprintf(`vector_dims(embedding)=%d`, vectorDims)
-	if vectorDims == 2000 {
-		embeddingKey = `embedding2000` // Fixed 2000-dimensional vector document
-		dimsSql = ``                   // Fixed dimensions do not require additional SQL statements
+func embeddingDims(raw string) (int, error) {
+	var values []float32
+	// JSON null decodes to zero in a float slice but is not a vector element.
+	if strings.Contains(raw, "null") || json.Unmarshal([]byte(raw), &values) != nil || len(values) == 0 {
+		return 0, fmt.Errorf("invalid embedding")
 	}
-	indexModel := msql.Model(`chat_ai_library_file_data_index i`, define.Postgres)
-	tempList, err := indexModel.Join(`chat_ai_library_file_data d`, `i.data_id = d.id`, `inner`).
+	return len(values), nil
+}
+
+func vectorRecallQuery(libraryIds, embedding string, dims, fetchSize int) *msql.Builder {
+	indexModel := msql.Model(`chat_ai_library_file_data_index i`, define.Postgres).
+		Join(`chat_ai_library_file_data d`, `i.data_id = d.id`, `inner`).
 		Where(`i.delete_time`, `0`).Where(`d.delete_time`, `0`).
 		Where(`i.status`, cast.ToString(define.VectorStatusConverted)).
-		Where(`i.library_id`, `in`, libraryIds).Where(dimsSql).
-		Field(`i.data_id`).Field(fmt.Sprintf(`1-(i.%s<=>'%s') similarity`, embeddingKey, embedding)).
-		Order(fmt.Sprintf(`i.%s<=>'%s'`, embeddingKey, embedding)).Limit(fetchSize).Select()
+		Where(`i.library_id`, `in`, libraryIds)
+	distance := `i.embedding <=> $1::vector`
+	if dims == 2000 {
+		distance = `i.embedding2000 <=> $1::vector`
+	} else {
+		indexModel.Where(`vector_dims(i.embedding)`, cast.ToString(dims))
+	}
+	return indexModel.Field(`i.data_id`).Field(`1-(`+distance+`) AS similarity`, embedding).
+		Field(distance+` AS distance`, embedding).Order(`distance ASC`).Limit(fetchSize)
+}
+
+func VectorRecall(libraryIds, embedding string, size int) ([]msql.Params, error) {
+	fetchSize := 10 * size // Since one segment corresponds to multiple vector indexes, ten times recall is used
+	dims, err := embeddingDims(embedding)
+	if err != nil {
+		return nil, err
+	}
+	indexModel := vectorRecallQuery(libraryIds, embedding, dims, fetchSize)
+	tempList, err := indexModel.Select()
 	if err != nil {
 		return nil, fmt.Errorf(`sql:%s,err:%s`, indexModel.GetLastSql(), err.Error())
 	}

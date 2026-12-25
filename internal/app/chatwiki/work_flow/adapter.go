@@ -1434,9 +1434,12 @@ func (n *GoodsSearchNode) Running(flow *WorkFlow) (output common.SimpleFields, n
 func (n *GoodsSearchNode) buildConditionSql(flow *WorkFlow) (whereSql string, args []any, err error) {
 	args = make([]any, 0)
 	groupSqls := make([]string, 0)
-	for _, group := range n.params.ConditionGroups {
+	for gi, group := range n.params.ConditionGroups {
 		condSqls := make([]string, 0)
-		for _, cond := range group.Conditions {
+		for ci, cond := range group.Conditions {
+			if !tool.InArrayString(cond.Field, GoodsSearchFields) {
+				return "", nil, errors.New(i18n.Show(flow.params.Lang, `goods_search_field_invalid`, gi+1, ci+1))
+			}
 			value := flow.VariableReplace(cond.Value)
 			if len(value) == 0 {
 				continue

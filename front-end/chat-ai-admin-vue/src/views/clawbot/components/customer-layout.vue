@@ -345,7 +345,8 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 .customer-agent-main > :deep(.knowledge-page),
-.customer-agent-main > :deep(.skills-page) {
+.customer-agent-main > :deep(.skills-page),
+.customer-agent-main > :deep(.skill-generate-tool-page) {
   flex: 1;
   min-height: 0;
   margin: 8px 8px 8px 0;

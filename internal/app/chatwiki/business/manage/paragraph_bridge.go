@@ -38,6 +38,20 @@ func BridgeGetParagraphList(adminUserId, loginUserId int, lang string, req *Brid
 	if libraryId == 0 && fileId == 0 {
 		return nil, -1, errors.New(i18n.Show(lang, `param_lack`))
 	}
+	order, invalid := libraryOrder(req.SortField, req.SortType, `a.page_num,a.father_chunk_paragraph_number,a.number`, map[string]string{
+		`yesterday_hits`:                `a.yesterday_hits`,
+		`today_hits`:                    `a.today_hits`,
+		`total_hits`:                    `a.total_hits`,
+		`id`:                            `a.id`,
+		`page_num`:                      `a.page_num`,
+		`number`:                        `a.number`,
+		`father_chunk_paragraph_number`: `a.father_chunk_paragraph_number`,
+		`create_time`:                   `a.create_time`,
+		`update_time`:                   `a.update_time`,
+	})
+	if invalid != "" {
+		return nil, -1, errors.New(i18n.Show(lang, `param_invalid`, invalid))
+	}
 	var (
 		info    = make(msql.Params)
 		err     error
@@ -51,8 +65,6 @@ func BridgeGetParagraphList(adminUserId, loginUserId int, lang string, req *Brid
 	status := cast.ToInt(req.Status)
 	categoryId := cast.ToInt(req.CategoryId)
 	groupId := cast.ToInt(req.GroupId)
-	sortField := req.SortField
-	sortType := req.SortType
 	search := cast.ToString(req.Search)
 	if len(search) > 0 && fileId > 0 {
 		paraIds, err = common.GetMatchFileParagraphIdsByFullTextSearch(search, cast.ToString(fileId))
@@ -129,12 +141,7 @@ func BridgeGetParagraphList(adminUserId, loginUserId int, lang string, req *Brid
 		query.Where(`b.id`, `in`, strings.Join(paraIds, `,`))
 		exception.Where(`b.id`, `in`, strings.Join(paraIds, `,`))
 	}
-	orderRaw := `a.page_num,a.father_chunk_paragraph_number,a.number`
-	if len(sortField) > 0 && len(sortType) > 0 {
-		orderRaw = fmt.Sprintf(`a.%s %s`, sortField, sortType)
-	}
-	query.Order(orderRaw)
-
+	query.Order(order)
 	list, total, err := query.Paginate(page, size)
 	if err != nil {
 		logs.Error(err.Error())

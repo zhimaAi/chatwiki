@@ -24,13 +24,13 @@
       <div class="message-footer-left">
         <ChatModelSelect
           class="chat-model-select"
-          :disabled="props.modelLoading"
+          :disabled="props.modelLoading || props.configDisabled"
           :modeId="selectedModel.id"
           :modeName="selectedModel.name"
           @change="handleModelChange"
         />
         <div class="quick-entry-list">
-          <button class="quick-entry-item" type="button" :disabled="props.modelLoading" @click="emit('openPrompt')">
+          <button class="quick-entry-item" type="button" :disabled="props.modelLoading || props.configDisabled" @click="emit('openPrompt')">
             <UserOutlined />
             <span>{{ t('label_persona') }}</span>
           </button>
@@ -94,6 +94,7 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  configDisabled: Boolean,
   modelLoading: {
     type: Boolean,
     default: false
@@ -171,7 +172,7 @@ const disabled = computed(() => {
 })
 
 const handleModelChange = (model) => {
-  if (!model || props.modelLoading) return
+  if (!model || props.modelLoading || props.configDisabled) return
   selectedModel.value = { id: model.model_config_id, name: model.name || '' }
   emit('changeModel', model)
 }

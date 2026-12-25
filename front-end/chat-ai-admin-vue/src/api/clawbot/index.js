@@ -179,6 +179,14 @@ export const installWebToSkill = (data = {}) => {
   })
 }
 
+export const setWebToSkillAutoUpdate = (data) => {
+  return request.post({
+    headers: { 'Content-Type': 'application/json' },
+    url: '/manage/setWebToSkillAutoUpdate',
+    data
+  })
+}
+
 export const saveClawbotRobotSkills = (data = {}) => {
   return request.post({
     headers: { 'Content-Type': 'multipart/form-data' },

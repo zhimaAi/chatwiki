@@ -9,15 +9,6 @@
     @cancel="handleCancel"
   >
     <a-form class="create-form" layout="vertical">
-      <a-form-item :label="t('label_custom_prompt')">
-        <a-textarea
-          v-model:value="formState.custom_prompt"
-          :auto-size="{ minRows: 3, maxRows: 6 }"
-          :placeholder="t('placeholder_custom_prompt')"
-          :disabled="submitLoading"
-        />
-      </a-form-item>
-
       <a-form-item required :label="t('label_generate_model')">
         <ModelSelect
           modelType="LLM"
@@ -162,7 +153,6 @@ const submitLoading = ref(false)
 const isUpdate = computed(() => Number(props.task?.id) > 0)
 const hasPdfFiles = computed(() => fileList.value.some((file) => getFileExt(file?.name) === 'pdf'))
 const formState = reactive({
-  custom_prompt: '',
   model_config_id: '',
   use_model: '',
   temperature: 1,
@@ -181,7 +171,6 @@ watch(
 
 const resetForm = () => {
   const task = isUpdate.value ? props.task || {} : {}
-  formState.custom_prompt = task.custom_prompt || ''
   formState.model_config_id = task.model_config_id || ''
   formState.use_model = task.use_model || ''
   formState.temperature = task.temperature ?? 1
@@ -265,7 +254,6 @@ const handleConfirm = async () => {
   submitLoading.value = true
   try {
     const formData = new FormData()
-    formData.append('custom_prompt', formState.custom_prompt.trim())
     formData.append('model_config_id', formState.model_config_id)
     formData.append('use_model', formState.use_model)
     formData.append('temperature', String(formState.temperature))

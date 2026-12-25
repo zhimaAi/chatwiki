@@ -52,7 +52,7 @@
             </a-flex>
           </template>
           <template v-else>
-            <a-button @click="handleEdit(true)" size="small">修改</a-button>
+            <a-button :disabled="readOnly" @click="edit(() => handleEdit(true))" size="small">修改</a-button>
           </template>
         </div>
       </div>
@@ -111,8 +111,10 @@ import { languageMapList } from './languageMap'
 import { useRobotStore } from '@/stores/modules/robot'
 import { saveRobotLangConfigs } from '@/api/robot/index'
 import SystemLanguageDialog from '@/views/customer-service/basic-settings/components/system-language-dialog.vue'
+import { useSettingsEdit } from '../../settings-edit'
 const customerContext = inject('customerRobotContext', null)
 const draftContext = inject('robotDraftContext', null)
+const { readOnly, edit } = useSettingsEdit()
 const props = defineProps({ variant: { type: String, default: 'legacy' } })
 const isWorkspace = computed(() => props.variant === 'workspace')
 const systemLanguageDialog = ref(null)
@@ -128,10 +130,11 @@ const moreLanguageOpen = ref(false)
 const enabledMoreLanguageKeys = ref(getLocalEnabledMoreLanguageKeys())
 
 const robotStore = useRobotStore()
-const isWorkflowRobot = computed(() => Number(robotStore.robotInfo.application_type || 0) === 1)
+const { robotInfo } = inject('robotInfo', robotStore)
+const isWorkflowRobot = computed(() => Number(robotInfo.application_type || 0) === 1)
 
 const multiLangConfigs = computed(() => {
-  return robotStore.robotInfo.multi_lang_configs || []
+  return robotInfo.multi_lang_configs || []
 })
 
 const defaultLanguageList = computed(() => {

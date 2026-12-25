@@ -155,13 +155,13 @@ func GetRobotKeywordReplyListWithFilter(robotID int, keyword, replyType string, 
 	// Fuzzy query by keyword (in full_keyword or half_keyword)
 	if keyword != "" {
 		// Query using PostgreSQL's jsonb operator
-		model.Where("( (name ILIKE '%" + keyword + "%') OR  (full_keyword ?| array['" + keyword + "'] OR half_keyword ?| array['" + keyword + "']) )")
+		model.WhereRaw(`(name ILIKE $1 OR full_keyword ?| ARRAY[$2]::text[] OR half_keyword ?| ARRAY[$3]::text[])`, "%"+keyword+"%", keyword, keyword)
 	}
 
 	// Query by reply type
 	if replyType != "" {
 		// Query using PostgreSQL's jsonb operator
-		model.Where("reply_type ?| array['" + replyType + "']")
+		model.WhereRaw(`reply_type ?| ARRAY[$1]::text[]`, replyType)
 	}
 
 	// Add pagination
@@ -191,7 +191,7 @@ func CheckKeyWordRepeat(robotID int, keyword string, id int) (bool, string) {
 	// Fuzzy query by keyword (in full_keyword or half_keyword)
 	if keyword != "" {
 		// Query using PostgreSQL's jsonb operator
-		model.Where(" (full_keyword ?| array['" + keyword + "'] OR half_keyword ?| array['" + keyword + "']) ")
+		model.WhereRaw(`(full_keyword ?| ARRAY[$1]::text[] OR half_keyword ?| ARRAY[$2]::text[])`, keyword, keyword)
 	} else {
 		return false, ""
 	}

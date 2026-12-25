@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/spf13/cast"
 	"github.com/zhimaAi/go_tools/curl"
 	"github.com/zhimaAi/go_tools/logs"
@@ -303,7 +304,7 @@ func (libraryCsl *LibraryCsl) Import(lang string, adminUserId, userId int, cslId
 	}
 	for newFileDocId, oldFileDocPId := range tempMaps {
 		if newFileDocPId := cslIdMaps.FileDocs[oldFileDocPId]; newFileDocPId > 0 { // Update pid relationship
-			if _, err = ChangeLibDoc(newFileDocId, msql.Datas{`pid`: newFileDocPId}); err != nil {
+			if _, err = ChangeLibDoc(newFileDocId, newLibraryId, adminUserId, msql.Datas{`pid`: newFileDocPId}); err != nil {
 				logs.Error(err.Error())
 			}
 		}
@@ -681,4 +682,66 @@ func GetDefaultModelParams(lang string, adminUserId int) (params *DefaultModelPa
 		return nil, errors.New(i18n.Show(lang, `embedding_model_provider_not_configured`))
 	}
 	return
+}
+
+// NormalizeEntryData converts legacy CSL values before Import remaps their field IDs.
+func (formCsl *FormCsl) NormalizeEntryData() error {
+	if formCsl == nil {
+		return errors.New("missing form definition")
+	}
+	if len(formCsl.FormEntry) == 0 {
+		return nil
+	}
+	fieldTypes := make(map[string]string, len(formCsl.FormField))
+	for _, field := range formCsl.FormField {
+		fieldTypes[field[`id`]] = field[`type`]
+	}
+	types, err := json.Marshal(fieldTypes)
+	if err != nil {
+		return err
+	}
+
+	// Ignore unmapped keys just as Import does. Keep existing JSON numbers exact.
+	const query = `SELECT normalized.entry_data, normalized.invalid_field
+		FROM unnest($1::jsonb[]) WITH ORDINALITY AS e(data, ord)
+		CROSS JOIN LATERAL (
+			WITH converted AS MATERIALIZED (
+				SELECT item.key, CASE
+					WHEN $2::jsonb ->> item.key = 'number' AND jsonb_typeof(item.value) = 'number' THEN item.value
+					ELSE form_entry_typed_value(item.value, $2::jsonb ->> item.key)
+				END AS value
+				FROM jsonb_each(e.data) AS item WHERE $2::jsonb ? item.key
+			)
+			SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) AS entry_data,
+				min(key) FILTER (WHERE value IS NULL) AS invalid_field
+			FROM converted
+		) AS normalized ORDER BY e.ord`
+	const batchSize = 500
+	for start := 0; start < len(formCsl.FormEntry); start += batchSize {
+		batch := formCsl.FormEntry[start:min(start+batchSize, len(formCsl.FormEntry))]
+		raw := make([]string, len(batch))
+		for i, entry := range batch {
+			if entry == nil {
+				return fmt.Errorf("missing form entry at position %d", start+i)
+			}
+			raw[i] = entry[`entry_data`]
+			if raw[i] == `` {
+				raw[i] = `{}`
+			}
+		}
+		rows, err := msql.RawValues(define.Postgres, query, nil, pq.Array(raw), string(types))
+		if err != nil {
+			return err
+		}
+		if len(rows) != len(batch) {
+			return errors.New("unexpected normalized form entry count")
+		}
+		for i, row := range rows {
+			if field := row[`invalid_field`]; field != `` {
+				return fmt.Errorf("cannot convert entry %s, field %s to %s", batch[i][`id`], field, fieldTypes[field])
+			}
+			batch[i][`entry_data`] = row[`entry_data`]
+		}
+	}
+	return nil
 }

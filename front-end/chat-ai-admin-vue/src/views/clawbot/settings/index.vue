@@ -20,7 +20,8 @@
     <section class="settings-content">
       <div class="settings-content-title">
         <span>{{ activeMenu?.title }}</span>
-        <DraftActions v-if="activeMenuKey === 'basic' && isContextReady" :robot-info="robotInfo" :saving="pendingSaves > 0" v-model:busy="draftBusy" :refresh="refreshAfterDraftAction" />
+        <DraftActions v-if="activeMenuKey === 'basic' && isContextReady" ref="draftActions" :robot-info="robotInfo" :saving="pendingSaves > 0" v-model:busy="draftBusy" :refresh="refreshAfterDraftAction"
+        v-model:selection="selection" :edits="editParams" @saved="clearEdits" @permissions="canEditVersion = $event" />
       </div>
       <div class="settings-content-body" :inert="draftBusy ? '' : null">
         <div v-if="!isContextReady" class="settings-loading">
@@ -87,6 +88,7 @@ import { useRobotStore } from '@/stores/modules/robot'
 import { useModelStore } from '@/stores/modules/model'
 import BasicConfig from '@/views/robot/robot-config/basic-config/components/basic-config.vue'
 import DraftActions from '@/views/robot/robot-config/basic-config/components/draft-actions.vue'
+import { useRobotReleasePreview, useRobotReleaseSettings } from '@/views/robot/robot-config/basic-config/release-preview'
 import { createSaveQueue } from '@/views/customer-service/config-session'
 import { resolveRobotDraft } from '@/utils/robot-draft'
 import { useLocaleStoreWithOut } from '@/stores/modules/locale'
@@ -112,6 +114,12 @@ const robotStore = useRobotStore()
 const agentContext = inject('customerAgentContext', null)
 const modelStore = useModelStore()
 const { robotInfo } = storeToRefs(robotStore)
+const preview = useRobotReleasePreview(() => robotInfo.value)
+const { selection, editParams, clearEdits } = preview
+const canEditVersion = ref(false)
+const draftActions = ref(null)
+const releaseSettings = useRobotReleaseSettings(() => robotInfo.value, preview, draftActions, canEditVersion)
+provide('robotReleaseSettings', releaseSettings)
 
 const scrollBox = ref(null)
 const isRobotReady = ref(false)
@@ -119,6 +127,9 @@ const workFlowRobotList = ref([])
 const draftBusy = ref(false)
 const pendingSaves = ref(0)
 const configRevision = ref(0)
+watch(selection, version => {
+  if (version) configRevision.value++
+})
 const saveQueue = createSaveQueue()
 let submitted = 0
 let robotRequestVersion = 0
@@ -239,7 +250,7 @@ const refreshRobot = async (id = robotId.value, { updateForm = true } = {}) => {
   if (agentContext) {
     const response = await agentContext.getRobot(id, { useDraft: true, updateForm })
     if (!response || !canApply()) return false
-    robotStore.fetchChatVariables()
+    await robotStore.fetchChatVariables()
     return response
   }
   const response = await getRobotInfo({ id, with_draft: 1 })
@@ -248,7 +259,7 @@ const refreshRobot = async (id = robotId.value, { updateForm = true } = {}) => {
   const data = resolveRobotDraft(response.data, true, useLocaleStoreWithOut().getCurrentLocale.lang)
   if (data.library_ids) data.library_ids = data.library_ids.split(',').filter(Boolean).join(',')
   if (updateForm) robotStore.setRobotInfo(data)
-  robotStore.fetchChatVariables()
+  await robotStore.fetchChatVariables()
   return { ...response, data }
 }
 
@@ -289,9 +300,9 @@ const refreshSavedRobot = async (id, key, updateForm = true) => {
   return true
 }
 
-const refreshAfterDraftAction = async (id, key) => {
+const refreshAfterDraftAction = async (id, key, keepEditor) => {
   const refreshed = await refreshSavedRobot(id, key)
-  if (refreshed) configRevision.value++
+  if (refreshed && !keepEditor) configRevision.value++
   return refreshed
 }
 const saveAction = (task) => {
@@ -359,7 +370,7 @@ const loadRobotContext = async (id) => {
 }
 
 provide('robotInfo', {
-  robotInfo: robotInfo.value,
+  robotInfo: releaseSettings.robotInfo,
   updateRobotInfo,
   scrollBoxToBottom,
   getRobot: refreshRobot,

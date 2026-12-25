@@ -9,6 +9,7 @@ import (
 	"chatwiki/internal/pkg/lib_define"
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -605,10 +606,17 @@ func BridgeCommentList(adminUserId int, lang string, req *BridgeGetCommentListRe
 		query.Where(`a.task_id`, req.TaskId)
 	}
 
-	if req.CheckResult != "0" {
-		query.Where("( a.ai_comment_result @> '[" + req.CheckResult + "]'::jsonb )")
+	commentExecTypeMap := common.GetCommentExecTypeMap(lang)
+	if req.CheckResult == "" {
+		// An omitted filter historically matched arrays only; explicit 0 includes NULL results.
+		query.Where(`a.ai_comment_result @> '[]'::jsonb`)
+	} else if req.CheckResult != "0" {
+		result, err := strconv.Atoi(req.CheckResult)
+		if _, ok := commentExecTypeMap[result]; err != nil || !ok {
+			return nil, -1, errors.New(i18n.Show(lang, `param_invalid`, `check_result`))
+		}
+		query.WhereRaw(`a.ai_comment_result @> jsonb_build_array($1::int)`, result)
 	}
-
 	orderRaw := `a.comment_create_time DESC,a.user_comment_id desc`
 
 	query.Order(orderRaw)
@@ -620,7 +628,6 @@ func BridgeCommentList(adminUserId int, lang string, req *BridgeGetCommentListRe
 	}
 
 	var formatedList = make([]map[string]any, 0)
-	commentExecTypeMap := common.GetCommentExecTypeMap(lang)
 	for _, item := range list {
 		tempItem := make(map[string]any)
 		for k, v := range item {

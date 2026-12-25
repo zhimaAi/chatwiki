@@ -6,7 +6,10 @@ import (
 	"chatwiki/internal/app/chatwiki/define"
 	"chatwiki/internal/app/chatwiki/i18n"
 	"errors"
+	"maps"
 	"regexp"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/spf13/cast"
@@ -43,7 +46,8 @@ const (
 	VariableTypeCheckboxSwitch = "checkbox_switch"
 )
 
-func (h *ChatVariable) VerifyParams(lang string) error {
+// VerifyBasicParams validates variable fields without querying live database uniqueness/counts.
+func (h *ChatVariable) VerifyBasicParams(lang string) error {
 	if h.VariableType == `` {
 		return errors.New(i18n.Show(lang, "param_err", `variable_type`))
 	}
@@ -89,6 +93,58 @@ func (h *ChatVariable) VerifyParams(lang string) error {
 			}
 		}
 		h.Options = tool.JsonEncodeNoError(options)
+	}
+	return nil
+}
+
+// NormalizeDraftChatVariables clones and normalizes variable rows for draft/release storage.
+func NormalizeDraftChatVariables(adminUserId, robotId int, robotKey string, list []msql.Params) []msql.Params {
+	result := make([]msql.Params, 0, len(list))
+	seenKeys := make(map[string]struct{}, len(list))
+	usedIDs := make(map[int]struct{}, len(list))
+	maxID := 0
+	for _, item := range list {
+		if id := cast.ToInt(item[`id`]); id > maxID {
+			maxID = id
+		}
+	}
+	for _, item := range list {
+		key := strings.TrimSpace(item[`variable_key`])
+		if key == `` {
+			continue
+		}
+		if _, ok := seenKeys[key]; ok {
+			continue
+		}
+		seenKeys[key] = struct{}{}
+		cloned := maps.Clone(item)
+		id := cast.ToInt(cloned[`id`])
+		if _, exists := usedIDs[id]; id <= 0 || exists {
+			maxID++
+			id = maxID
+		}
+		usedIDs[id] = struct{}{}
+		cloned[`id`] = strconv.Itoa(id)
+		if adminUserId > 0 {
+			cloned[`admin_user_id`] = strconv.Itoa(adminUserId)
+		}
+		if robotId > 0 {
+			cloned[`robot_id`] = strconv.Itoa(robotId)
+		}
+		if robotKey != `` {
+			cloned[`robot_key`] = robotKey
+		}
+		if strings.TrimSpace(cloned[`options`]) == `` {
+			cloned[`options`] = `[]`
+		}
+		result = append(result, cloned)
+	}
+	return result
+}
+
+func (h *ChatVariable) VerifyParams(lang string) error {
+	if err := h.VerifyBasicParams(lang); err != nil {
+		return err
 	}
 	if cast.ToInt(h.Id) == 0 {
 		num, err := msql.Model(`chat_ai_variables`, define.Postgres).Where(`robot_key`, h.RobotKey).Count(`1`)

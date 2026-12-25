@@ -37,7 +37,7 @@
           <h4 class="ai-result-label">以下结果由AI生成</h4>
 
           <div class="ai-result-text" id="ai-result-text">
-            <div v-html="state.aiResult.text"></div>
+            <div class="ai-result-plain">{{ state.aiResult.text }}</div>
           </div>
 
           <div
@@ -204,23 +204,43 @@ const getAiResult = () => {
   }
 }
 
+const escapeHtml = (str = '') => {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+const escapeRegExp = (str = '') => {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 const getSearchResultData = () => {
   getSearchResult({
     v: state.keyword,
     id: docId.value,
   }).then((res) => {
     let list = res.data || []
+    const escapedKeyword = state.keyword ? escapeHtml(state.keyword) : ''
+    const keywordReg = escapedKeyword ? new RegExp(escapeRegExp(escapedKeyword), 'gi') : null
 
     list.forEach((item) => {
-      if (state.keyword.length) {
-        item.titleHtml = item.title.replace(
-          new RegExp(state.keyword, 'gi'),
+      const safeTitle = escapeHtml(item.title || '')
+      const safeContent = escapeHtml(item.content || '')
+      if (keywordReg) {
+        item.titleHtml = safeTitle.replace(
+          keywordReg,
           (match) => `<span class="keyword-text">${match}</span>`,
         )
-        item.contentHtml = item.content.replace(
-          new RegExp(state.keyword, 'gi'),
+        item.contentHtml = safeContent.replace(
+          keywordReg,
           (match) => `<span class="keyword-text">${match}</span>`,
         )
+      } else {
+        item.titleHtml = safeTitle
+        item.contentHtml = safeContent
       }
     })
 
@@ -387,6 +407,10 @@ watch(v, () => {
   font-size: 14px;
   font-weight: 400;
   color: rgb(58, 69, 89);
+}
+.ai-result-box .ai-result-plain {
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .ai-result-doc-label {
   display: flex;

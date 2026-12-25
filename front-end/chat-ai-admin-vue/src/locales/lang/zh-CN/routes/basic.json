@@ -89,5 +89,6 @@
   "workbench": "工作台",
   "home_page": "首页",
   "team_apps": "团队应用",
-  "home_config": "首页配置"
+  "home_config": "首页配置",
+  "robot_release_compare": "版本对比"
 }

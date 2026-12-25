@@ -2,31 +2,10 @@
   <edit-box class="setting-box" :title="t('title_model_settings')" icon-name="moxingshezhi" v-model:isEdit="isEdit">
     <template #extra>
       <div class="actions-box">
-        <a-button @click="handleEdit(true)" size="small">{{ t('btn_modify') }}</a-button>
+        <a-button :disabled="readOnly" @click="edit(() => handleEdit(true))" size="small">{{ t('btn_modify') }}</a-button>
       </div>
     </template>
-    <div class="setting-info-block" :class="{ 'inline-summary workspace-summary': inlineSummary }">
-      <div class="set-item" :class="{ 'w-100': !inlineSummary }">
-        <span class="summary-label">{{ t('label_llm_model') }}{{ inlineSummary ? '' : '：' }}</span>
-        <span class="summary-value">{{ getModelName }}</span>
-      </div>
-      <div class="set-item">
-        <span class="summary-label">{{ t('label_temperature') }}{{ inlineSummary ? '' : '：' }}</span>
-        <span class="summary-value">{{ formState.temperature }}</span>
-      </div>
-      <div class="set-item">
-        <span class="summary-label">{{ t('label_max_token') }}{{ inlineSummary ? '' : '：' }}</span>
-        <span class="summary-value">{{ formState.max_token }}</span>
-      </div>
-      <div class="set-item">
-        <span class="summary-label">{{ t('label_context_pair') }}{{ inlineSummary ? '' : '：' }}</span>
-        <span class="summary-value">{{ formState.context_pair }}</span>
-      </div>
-      <div class="set-item">
-        <span class="summary-label">{{ t('label_show_reasoning_process') }}{{ inlineSummary ? '' : '：' }}</span>
-        <span class="summary-value" :class="{ 'summary-status': inlineSummary, 'is-enabled': inlineSummary && formState.think_switch == 1 }">{{ inlineSummary ? workspaceT(formState.think_switch == 1 ? 'setting_on' : 'setting_off') : t(formState.think_switch == 1 ? 'state_on' : 'state_off') }}</span>
-      </div>
-    </div>
+    <ModelSummary :model="formState" :inline-summary="inlineSummary" />
     <a-modal
       v-model:open="isEdit"
       :width="672"
@@ -238,12 +217,12 @@ import { QuestionCircleOutlined } from '@ant-design/icons-vue'
 import EditBox from './edit-box.vue'
 import BackupModelLabel from '@/components/model-select/backup-model-label.vue'
 import ModelSelect from '@/components/model-select/model-select.vue'
-import { getModelNameText } from '@/components/model-select/index.js'
+import ModelSummary from './model-summary.vue'
 import CuTooltip from '@/components/cu-tooltip/index.vue'
+import { useSettingsEdit } from '../settings-edit'
 import { useI18n } from '@/hooks/web/useI18n'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.model-settings')
-const { t: workspaceT } = useI18n('views.customer-service.index')
 defineProps({ inlineSummary: { type: Boolean, default: false } })
 
 const grid = reactive({ sm: 24, md: 24, lg: 12, xl: 24, xxl: 24 })
@@ -251,6 +230,7 @@ const grid = reactive({ sm: 24, md: 24, lg: 12, xl: 24, xxl: 24 })
 const modelList = ref([])
 
 const isEdit = ref(false)
+const { readOnly, edit } = useSettingsEdit()
 const { robotInfo, updateRobotInfo, getRobot } = inject('robotInfo')
 const formState = reactive({
   use_model: undefined,
@@ -339,10 +319,6 @@ watchEffect(() => {
   formState.reasoning_effort = toReasoningEffort(robotInfo.enable_thinking, robotInfo.reasoning_effort)
   formState.question_multiple_switch = Number(robotInfo.question_multiple_switch) || 0
 })
-
-const getModelName = computed(() => {
-  return getModelNameText(formState.model_config_id, formState.use_model)
-})
 </script>
 
 <style lang="less" scoped>
@@ -392,32 +368,6 @@ const getModelName = computed(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.setting-info-block {
-  padding: 16px;
-  padding-top: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-  color: #595959;
-  line-height: 22px;
-  .set-item {
-    display: flex;
-    align-items: center;
-  }
-  .w-100 {
-    width: 100%;
-  }
-  &.inline-summary .set-item {
-    max-width: 100%;
-    flex-wrap: wrap;
-
-    > span {
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-  }
 }
 
 .form-box {

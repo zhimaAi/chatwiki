@@ -37,11 +37,6 @@ func IsCustomMetaKey(key string) bool {
 	return ok
 }
 
-func sqlQuote(s string) string {
-	// Minimize escaping: double single quotes
-	return strings.ReplaceAll(s, `'`, `''`)
-}
-
 // normalizeBuiltinMetaValue normalizes built-in metadata condition values before SQL building.
 // It is applied after all placeholder/chat-variable replacements, so it only focuses on:
 // - Source: map user-facing labels (CN/EN) to underlying doc_type int (as string)
@@ -237,10 +232,9 @@ func buildMetaFieldExpr(cond MetaSearchCondition, target metaSearchTarget) (expr
 	case define.LibraryMetaTypeNumber:
 		// Safe cast: values are trimmed first; if not numeric format then NULL
 		if target == metaSearchTargetParagraph {
-			// Note: Postgres regex (~) is POSIX, does not support \d, must use [0-9]
-			return fmt.Sprintf("CASE WHEN btrim(d.metadata->>'%s') ~ '^-?[0-9]+(\\\\.[0-9]+)?$' THEN btrim(d.metadata->>'%s')::numeric ELSE NULL END", key, key), false, false, true, nil
+			return fmt.Sprintf("CASE WHEN btrim(d.metadata->>'%s') ~ '^-?[0-9]+([.][0-9]+)?$' THEN btrim(d.metadata->>'%s')::numeric ELSE NULL END", key, key), false, false, true, nil
 		}
-		return fmt.Sprintf("CASE WHEN btrim(f.metadata->>'%s') ~ '^-?[0-9]+(\\\\.[0-9]+)?$' THEN btrim(f.metadata->>'%s')::numeric ELSE NULL END", key, key), false, false, true, nil
+		return fmt.Sprintf("CASE WHEN btrim(f.metadata->>'%s') ~ '^-?[0-9]+([.][0-9]+)?$' THEN btrim(f.metadata->>'%s')::numeric ELSE NULL END", key, key), false, false, true, nil
 	case define.LibraryMetaTypeTime:
 		// time uses integer timestamp (max 20 digits)
 		if target == metaSearchTargetParagraph {
@@ -252,7 +246,7 @@ func buildMetaFieldExpr(cond MetaSearchCondition, target metaSearchTarget) (expr
 	}
 }
 
-func buildMetaConditionSQL(cond MetaSearchCondition, target metaSearchTarget) (sql string, needGroupJoin bool, needFileJoin bool, err error) {
+func buildMetaConditionSQL(cond MetaSearchCondition, target metaSearchTarget, args *[]any) (sql string, needGroupJoin bool, needFileJoin bool, err error) {
 	expr, joinGroup, joinFile, numeric, err := buildMetaFieldExpr(cond, target)
 	if err != nil {
 		return "", false, false, err
@@ -262,7 +256,6 @@ func buildMetaConditionSQL(cond MetaSearchCondition, target metaSearchTarget) (s
 
 	op := cond.Op
 	val := strings.TrimSpace(cond.Value)
-	valQ := sqlQuote(val)
 
 	// Empty/not empty (for numbers: NULL or 0 is considered empty; for strings: empty string is considered empty)
 	if op == define.MetaOpEmpty {
@@ -290,17 +283,21 @@ func buildMetaConditionSQL(cond MetaSearchCondition, target metaSearchTarget) (s
 		return "", false, false, errors.New("value required")
 	}
 
+	bind := func(value string) string {
+		*args = append(*args, value)
+		return fmt.Sprintf("$%d", len(*args))
+	}
 	// String operators
 	if !numeric {
 		switch op {
 		case define.MetaOpIs:
-			return fmt.Sprintf("(%s = '%s')", expr, valQ), needGroupJoin, needFileJoin, nil
+			return fmt.Sprintf("(%s = %s)", expr, bind(val)), needGroupJoin, needFileJoin, nil
 		case define.MetaOpIsNot:
-			return fmt.Sprintf("(%s <> '%s')", expr, valQ), needGroupJoin, needFileJoin, nil
+			return fmt.Sprintf("(%s <> %s)", expr, bind(val)), needGroupJoin, needFileJoin, nil
 		case define.MetaOpContains:
-			return fmt.Sprintf("(%s ILIKE '%%%s%%')", expr, valQ), needGroupJoin, needFileJoin, nil
+			return fmt.Sprintf("(%s ILIKE %s)", expr, bind("%"+val+"%")), needGroupJoin, needFileJoin, nil
 		case define.MetaOpNotContains:
-			return fmt.Sprintf("(%s NOT ILIKE '%%%s%%')", expr, valQ), needGroupJoin, needFileJoin, nil
+			return fmt.Sprintf("(%s NOT ILIKE %s)", expr, bind("%"+val+"%")), needGroupJoin, needFileJoin, nil
 		default:
 			return "", false, false, errors.New("invalid op for string")
 		}
@@ -313,18 +310,18 @@ func buildMetaConditionSQL(cond MetaSearchCondition, target metaSearchTarget) (s
 	}
 	switch op {
 	case define.MetaOpIs, define.MetaOpEq:
-		return fmt.Sprintf("(%s IS NOT NULL AND %s = %s)", expr, expr, val), needGroupJoin, needFileJoin, nil
+		return fmt.Sprintf("(%s IS NOT NULL AND %s = %s)", expr, expr, bind(val)+"::numeric"), needGroupJoin, needFileJoin, nil
 	case define.MetaOpIsNot:
 		// "Is not/Not equal" does not include null/invalid values; use MetaOpEmpty / MetaOpNotEmpty for empty checks
-		return fmt.Sprintf("(%s IS NOT NULL AND %s <> %s)", expr, expr, val), needGroupJoin, needFileJoin, nil
+		return fmt.Sprintf("(%s IS NOT NULL AND %s <> %s)", expr, expr, bind(val)+"::numeric"), needGroupJoin, needFileJoin, nil
 	case define.MetaOpGt:
-		return fmt.Sprintf("(%s IS NOT NULL AND %s > %s)", expr, expr, val), needGroupJoin, needFileJoin, nil
+		return fmt.Sprintf("(%s IS NOT NULL AND %s > %s)", expr, expr, bind(val)+"::numeric"), needGroupJoin, needFileJoin, nil
 	case define.MetaOpLt:
-		return fmt.Sprintf("(%s IS NOT NULL AND %s < %s)", expr, expr, val), needGroupJoin, needFileJoin, nil
+		return fmt.Sprintf("(%s IS NOT NULL AND %s < %s)", expr, expr, bind(val)+"::numeric"), needGroupJoin, needFileJoin, nil
 	case define.MetaOpGte:
-		return fmt.Sprintf("(%s IS NOT NULL AND %s >= %s)", expr, expr, val), needGroupJoin, needFileJoin, nil
+		return fmt.Sprintf("(%s IS NOT NULL AND %s >= %s)", expr, expr, bind(val)+"::numeric"), needGroupJoin, needFileJoin, nil
 	case define.MetaOpLte:
-		return fmt.Sprintf("(%s IS NOT NULL AND %s <= %s)", expr, expr, val), needGroupJoin, needFileJoin, nil
+		return fmt.Sprintf("(%s IS NOT NULL AND %s <= %s)", expr, expr, bind(val)+"::numeric"), needGroupJoin, needFileJoin, nil
 	default:
 		return "", false, false, errors.New("invalid op for numeric/time")
 	}
@@ -354,13 +351,14 @@ func getAllowedIdSetByRobotMetaSearch(adminUserId int, libraryIds string, robot 
 	}
 
 	parts := make([]string, 0, len(conds))
+	args := make([]any, 0, len(conds))
 	needGroupJoin := false
 	needFileJoin := false
 	for idx, c := range conds {
 		// Normalize built-in meta condition values (source/time/group) after all placeholder replacements.
 		conds[idx] = normalizeBuiltinMetaValue(c, target)
 
-		sql, joinGroup, joinFile, err := buildMetaConditionSQL(conds[idx], target)
+		sql, joinGroup, joinFile, err := buildMetaConditionSQL(conds[idx], target, &args)
 		if err != nil {
 			return nil, err
 		}
@@ -393,7 +391,7 @@ func getAllowedIdSetByRobotMetaSearch(adminUserId int, libraryIds string, robot 
 			// Group name filtering requires join (group_type=LibraryGroupTypeQA)
 			m.Join(`chat_ai_library_group g`, fmt.Sprintf(`d.group_id=g.id AND g.library_id=d.library_id AND g.group_type=%d`, define.LibraryGroupTypeQA), `left`)
 		}
-		m.Where(where)
+		m.WhereRaw(where, args...)
 
 		rows, err := m.Field(`d.id`).Select()
 		if err != nil {
@@ -415,7 +413,7 @@ func getAllowedIdSetByRobotMetaSearch(adminUserId int, libraryIds string, robot 
 			// Group name filtering requires join (group_type=LibraryGroupTypeFile)
 			m.Join(`chat_ai_library_group g`, fmt.Sprintf(`f.group_id=g.id AND g.library_id=f.library_id AND g.group_type=%d`, define.LibraryGroupTypeFile), `left`)
 		}
-		m.Where(where)
+		m.WhereRaw(where, args...)
 
 		rows, err := m.Field(`f.id`).Select()
 		if err != nil {

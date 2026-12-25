@@ -9,7 +9,7 @@ export const sendAiMessage = (data) => {
     url: baseURL + '/chat/request',
     data: data,
     // 草稿预览需要管理员身份，SSE 不经过 axios 的 token 拦截器。
-    token: Number(data.is_draft) === 1 ? useUserStore().getToken ?? '' : ''
+    token: (Number(data.is_draft) === 1 || data.preview_version_id) ? useUserStore().getToken ?? '' : ''
   })
 }
 

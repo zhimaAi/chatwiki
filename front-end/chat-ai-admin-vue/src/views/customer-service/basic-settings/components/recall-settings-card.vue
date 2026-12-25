@@ -27,7 +27,7 @@ const saved = ref(getRecallConfig(context.robotInfo))
 const dialog = ref(null)
 let alive = true
 const searchMode = computed(() => ({ 1: recallT('label_hybrid_search'), 2: recallT('label_vector_search'), 3: recallT('label_fulltext_search') })[saved.value.search_type] || '')
-const modelName = computed(() => getModelNameText(saved.value.rerank_model_config_id, saved.value.rerank_use_model, 'RERANK'))
+const modelName = computed(() => getModelNameText(saved.value.rerank_model_config_id, saved.value.rerank_use_model, 'RERANK') || saved.value.rerank_use_model)
 
 watch(context.savedRevision, () => { saved.value = getRecallConfig(context.robotInfo) })
 function open() { dialog.value.open(cloneConfig(saved.value), cloneConfig(context.robotInfo)) }

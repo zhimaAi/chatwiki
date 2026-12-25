@@ -1,5 +1,5 @@
 <template>
-  <SettingsDialog class="workspace-prompt-dialog" :open="true" :width="1000" :aria-label="t('prompt')" :ok-text="t('save')" :cancel-text="t('cancel')" :confirm-loading="saving" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" @ok="save" @cancel="cancel">
+  <SettingsDialog class="workspace-prompt-dialog" :open="true" :width="1000" :aria-label="t('prompt')" :ok-text="applyLabel || t('save')" :cancel-text="t('cancel')" :confirm-loading="saving" :closable="!saving" :mask-closable="!saving" :keyboard="!saving" :cancel-button-props="{ disabled: saving }" @ok="save" @cancel="cancel">
     <template #closeIcon><img src="@/assets/img/customer-service/basic-settings/prompt/close.svg" alt="" /></template>
     <div class="prompt-dialog" :inert="saving ? '' : null"><PromptEditor ref="editor" :robot-info="robotInfo" :robot-list="robotList" /></div>
   </SettingsDialog>
@@ -14,6 +14,7 @@ import SettingsDialog from './settings-dialog.vue'
 const props = defineProps({
   robotInfo: { type: Object, required: true },
   robotList: { type: Array, default: () => [] },
+  applyLabel: String,
   saving: { type: Boolean, default: false }
 })
 const emit = defineEmits(['save', 'cancel'])

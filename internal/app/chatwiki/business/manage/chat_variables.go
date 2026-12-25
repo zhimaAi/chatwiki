@@ -5,7 +5,10 @@ package manage
 import (
 	"chatwiki/internal/app/chatwiki/common"
 	"chatwiki/internal/app/chatwiki/define"
+	"chatwiki/internal/app/chatwiki/i18n"
+	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +30,19 @@ func GetChatVariables(c *gin.Context) {
 		common.FmtError(c, "no_data")
 		return
 	}
+	if cast.ToBool(c.DefaultPostForm("with_draft", "false")) || cast.ToBool(c.DefaultQuery("with_draft", "false")) {
+		robotId := cast.ToInt(robotInfo[`id`])
+		draft, _, err := common.GetRobotDraft(nil, adminUserId, robotId)
+		if err != nil {
+			logs.Error("GetChatVariables draft error: ", err.Error())
+			common.FmtError(c, "sys_err", err.Error())
+			return
+		}
+		if draft != nil && draft.ReplaceVariables {
+			common.FmtOk(c, common.NormalizeDraftChatVariables(adminUserId, robotId, robotKey, draft.Variables))
+			return
+		}
+	}
 	m := msql.Model("chat_ai_variables", define.Postgres).
 		Where("admin_user_id", cast.ToString(adminUserId)).
 		Where(`robot_key`, robotKey)
@@ -38,6 +54,40 @@ func GetChatVariables(c *gin.Context) {
 		return
 	}
 	common.FmtOk(c, list)
+}
+
+func upsertDraftVariable(list []msql.Params, variable common.ChatVariable, now string) ([]msql.Params, int64, error) {
+	id := cast.ToInt64(variable.Id)
+	if id <= 0 && len(list) > 10 {
+		return nil, 0, errors.New("max_create")
+	}
+	var target msql.Params
+	var maxID int64
+	for _, item := range list {
+		itemID := cast.ToInt64(item[`id`])
+		if id > 0 && itemID == id {
+			target = item
+		} else if item[`variable_key`] == variable.VariableKey {
+			return nil, 0, errors.New("data_exists")
+		}
+		maxID = max(maxID, itemID)
+	}
+	if id <= 0 {
+		id = maxID + 1
+		target = msql.Params{`id`: strconv.FormatInt(id, 10), `create_time`: now}
+		list = append(list, target)
+	} else if target == nil {
+		return nil, 0, errors.New("no_data")
+	}
+	target[`variable_type`] = variable.VariableType
+	target[`variable_key`] = variable.VariableKey
+	target[`variable_name`] = variable.VariableName
+	target[`max_input_length`] = variable.MaxInputLength
+	target[`default_value`] = variable.DefaultValue
+	target[`must_input`] = variable.MustInput
+	target[`options`] = cast.ToString(variable.Options)
+	target[`update_time`] = now
+	return list, id, nil
 }
 
 func CreateChatVariable(c *gin.Context) {
@@ -63,6 +113,34 @@ func CreateChatVariable(c *gin.Context) {
 	variable.RobotKey = robotKey
 	variable.AdminUserId = cast.ToString(adminUserId)
 	variable.RobotId = robotInfo[`id`]
+	if cast.ToBool(c.PostForm("is_draft")) {
+		lang := common.GetLang(c)
+		if err := variable.VerifyBasicParams(lang); err != nil {
+			common.FmtError(c, err.Error())
+			return
+		}
+		var savedID int64
+		robotId := cast.ToInt(robotInfo[`id`])
+		now := cast.ToString(time.Now().Unix())
+		if err := common.SaveRobotDraftVariables(adminUserId, robotId, robotKey, func(list []msql.Params) ([]msql.Params, error) {
+			var err error
+			list, savedID, err = upsertDraftVariable(list, variable, now)
+			return list, err
+		}); err != nil {
+			switch err.Error() {
+			case "data_exists", "no_data":
+				common.FmtError(c, err.Error())
+			case "max_create":
+				common.FmtError(c, i18n.Show(lang, "max_create", 10))
+			default:
+				logs.Error(err.Error())
+				common.FmtError(c, "sys_err")
+			}
+			return
+		}
+		common.FmtOk(c, map[string]any{"id": savedID})
+		return
+	}
 	if err := variable.VerifyParams(common.GetLang(c)); err != nil {
 		common.FmtError(c, err.Error())
 		return
@@ -161,6 +239,39 @@ func DeleteChatVariable(c *gin.Context) {
 	id := strings.TrimSpace(c.PostForm("id"))
 	if cast.ToInt(id) <= 0 {
 		common.FmtError(c, "param_err", "id")
+		return
+	}
+	if cast.ToBool(c.PostForm("is_draft")) {
+		robotKey := strings.TrimSpace(c.PostForm("robot_key"))
+		robotInfo, err := common.GetRobotInfo(robotKey)
+		if err != nil || len(robotInfo) == 0 || cast.ToInt(robotInfo[`admin_user_id`]) != adminUserId {
+			common.FmtError(c, "no_data")
+			return
+		}
+		if err := common.SaveRobotDraftVariables(adminUserId, cast.ToInt(robotInfo[`id`]), robotKey, func(list []msql.Params) ([]msql.Params, error) {
+			next := make([]msql.Params, 0, len(list))
+			removed := false
+			for _, item := range list {
+				if !removed && item[`id`] == id {
+					removed = true
+					continue
+				}
+				next = append(next, item)
+			}
+			if !removed {
+				return nil, errors.New("no_data")
+			}
+			return next, nil
+		}); err != nil {
+			if err.Error() == "no_data" {
+				common.FmtError(c, "no_data")
+			} else {
+				logs.Error("DeleteVariable draft error: ", err.Error())
+				common.FmtError(c, "sys_err", err.Error())
+			}
+			return
+		}
+		common.FmtOk(c, nil)
 		return
 	}
 	existData, err := msql.Model("chat_ai_variables", define.Postgres).
@@ -265,12 +376,14 @@ func GetChatRobotVariables(dialogueId int, chatBaseParam *define.ChatBaseParam) 
 	}
 	data[`session_id`] = sessionId
 
-	//wait variables
-	waitVariables, err = msql.Model(`chat_ai_variables`, define.Postgres).
-		Where(`robot_key`, robotInfo[`robot_key`]).Select()
-	if err != nil {
-		logs.Error(err.Error())
-		return
+	waitVariables = chatBaseParam.PreviewVariables
+	if waitVariables == nil {
+		waitVariables, err = msql.Model(`chat_ai_variables`, define.Postgres).
+			Where(`robot_key`, robotInfo[`robot_key`]).Select()
+		if err != nil {
+			logs.Error(err.Error())
+			return
+		}
 	}
 	data[`wait_variables`] = waitVariables
 

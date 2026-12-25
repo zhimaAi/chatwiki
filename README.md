@@ -161,6 +161,18 @@ Feel free to contact us for help or to provide suggestions to improve ChatWiki. 
 ---
 For the complete changelog, please click 👉️👉️[UpdateLog.md](./UpdateLog.md)
 
+**2026/12/25**
+
+1.[STD] AI reply suggestions now retrieve content only from Q&A knowledge bases<br/>
+2.Removed custom prompts from Web2Skill and Doc2Skill for security. Task creation and updates ignore `custom_prompt`, and task lists and details no longer return it. API clients should stop reading and writing this field. Existing data is retained<br/>
+3.Prevented custom domain input from injecting Nginx configuration directives or accessing files outside the designated directory<br/>
+4.Invalid custom domains are now rejected early when adding or editing a domain<br/>
+5.Reviewed SQL queries and fixed SQL injection vulnerabilities<br/>
+6.Web2Skill now supports scheduled automatic updates<br/>
+7.Added a release history for robots and the ability to compare versions<br/>
+8.[STD] When the Flagship Edition expires, users now see a notice that custom models will be disabled in 14 days<br/>
+9.Field keys and types can no longer be changed when editing data table fields. Back up the database before upgrading. The upgrade converts existing values to their declared field types. Values that cannot be converted are archived in `form_entry_type_backup_202612160930` and removed from the affected records. If a field value cannot be converted during a `.csl` import, the import stops. Correct the data and try again<br/>
+
 **2026/12/18**
 
 1.Added support for rate limiting by IP address<br/>
@@ -174,18 +186,6 @@ For the complete changelog, please click 👉️👉️[UpdateLog.md](./UpdateLo
 2.[STD] Added a solutions overview to the product experience section on the official website<br/>
 3.Improved index generation and rebuilding for both Q&A knowledge base modes: indexing questions only and indexing questions and answers together<br/>
 4.Refined knowledge base group display and sorting<br/>
-
-**2026/12/04**
-
-1.Generic error messages now include error codes so the backend can look up the underlying issue<br/>
-2.Added second-level groups to Q&A and standard knowledge bases<br/>
-3.Bulk imports into Q&A knowledge bases can now match Q&A groups from the source document<br/>
-4.Knowledge base retrieval settings now support returning the corresponding group information<br/>
-5.Chatbot and Agent prompts now support inserting the `openid` system variable<br/>
-6.The sidebar in the redesigned chat interface can now be collapsed<br/>
-7.[STD] Cloud Edition Analytics now supports exporting all statistics<br/>
-8.Data table rows now store their values in JSONB<br/>
-9.Fixed the XLSX file format for data table import failure details<br/>
 
 ## License
 

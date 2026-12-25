@@ -6,6 +6,7 @@ import (
 	"chatwiki/internal/app/chatwiki/common"
 	"chatwiki/internal/app/chatwiki/define"
 	"chatwiki/internal/app/chatwiki/middlewares"
+	"chatwiki/internal/pkg/lib_define"
 	"net/http"
 	"strings"
 
@@ -76,6 +77,10 @@ func SaveRobotSubscribeReply(c *gin.Context) {
 		// Remove spaces
 		for i, v := range subscribeSource {
 			subscribeSource[i] = strings.TrimSpace(v)
+			if _, ok := lib_define.SubscribeSceneNameMap[subscribeSource[i]]; !ok {
+				common.FmtError(c, `param_invalid`, `subscribe_source`)
+				return
+			}
 		}
 	}
 

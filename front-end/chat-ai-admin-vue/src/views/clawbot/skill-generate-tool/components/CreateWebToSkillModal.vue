@@ -3,7 +3,7 @@
     class="create-web-skill-modal"
     :open="visible"
     :title="t('modal_add_web_skill')"
-    :width="472"
+    :width="560"
     :maskClosable="false"
     :destroyOnClose="false"
     @cancel="handleCancel"
@@ -14,15 +14,6 @@
           v-model:value="formState.urlsText"
           :auto-size="{ minRows: 4, maxRows: 8 }"
           :placeholder="t('placeholder_web_urls')"
-          :disabled="submitLoading"
-        />
-      </a-form-item>
-
-      <a-form-item :label="t('label_custom_prompt')" v-if="false">
-        <a-textarea
-          v-model:value="formState.custom_prompt"
-          :auto-size="{ minRows: 4, maxRows: 8 }"
-          :placeholder="t('placeholder_custom_prompt')"
           :disabled="submitLoading"
         />
       </a-form-item>
@@ -53,6 +44,7 @@
           />
         </div>
       </a-form-item>
+      <WebToSkillSchedule ref="scheduleRef" v-model="schedule" :disabled="submitLoading" />
     </a-form>
 
     <template #footer>
@@ -66,6 +58,7 @@
 import { reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { useI18n } from '@/hooks/web/useI18n'
+import WebToSkillSchedule from './WebToSkillSchedule.vue'
 import ModelSelect from '@/components/model-select/model-select.vue'
 import { createWebToSkillTask } from '@/api/clawbot'
 
@@ -81,9 +74,10 @@ const props = defineProps({
 const emit = defineEmits(['update:visible', 'confirm'])
 
 const submitLoading = ref(false)
+const scheduleRef = ref()
+const schedule = ref({ auto_update_type: 0, auto_update_days: [] })
 const formState = reactive({
   urlsText: '',
-  custom_prompt: '',
   model_config_id: '',
   use_model: '',
   max_token: 32768
@@ -99,8 +93,8 @@ watch(
 )
 
 const resetForm = () => {
+  schedule.value = { auto_update_type: 0, auto_update_days: [] }
   formState.urlsText = ''
-  formState.custom_prompt = ''
   formState.model_config_id = ''
   formState.use_model = ''
   formState.max_token = 32768
@@ -159,7 +153,7 @@ const validateForm = () => {
 
 const handleConfirm = async () => {
   const urls = validateForm()
-  if (!urls) {
+  if (!urls || !scheduleRef.value.validate()) {
     return
   }
 
@@ -167,7 +161,7 @@ const handleConfirm = async () => {
   try {
     const res = await createWebToSkillTask({
       urls,
-      custom_prompt: formState.custom_prompt,
+      ...schedule.value,
       model_config_id: Number(formState.model_config_id),
       use_model: formState.use_model,
       max_token: Number(formState.max_token)
@@ -212,7 +206,9 @@ const handleCancel = () => {
   }
 
   :deep(.ant-modal-body) {
-    padding: 24px 32px;
+    padding: 20px 24px;
+    max-height: 65vh;
+    overflow-y: auto;
   }
 
   :deep(.ant-modal-footer) {

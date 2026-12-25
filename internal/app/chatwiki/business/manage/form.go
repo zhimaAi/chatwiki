@@ -330,28 +330,19 @@ func SaveFormField(c *gin.Context) {
 			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
 			return
 		}
-		duplicated, err := msql.Model(`form_field`, define.Postgres).
-			Where(`admin_user_id`, cast.ToString(userId)).
-			Where(`form_id`, cast.ToString(formId)).
-			Where(`name`, name).
-			Where(`id`, `!=`, cast.ToString(id)).
-			Count()
-		if err != nil {
-			logs.Error(err.Error())
-			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
+		if name != formField[`name`] {
+			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `form_field_name_immutable`))))
 			return
 		}
-		if duplicated > 0 {
-			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `duplicated_field`))))
+		if _type != formField[`type`] {
+			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `form_field_type_immutable`))))
 			return
 		}
 		var affected int64
 		affected, err = msql.Model(`form_field`, define.Postgres).
 			Where(`id`, cast.ToString(id)).Where(`admin_user_id`, cast.ToString(userId)).
 			Where(`form_id`, cast.ToString(formId)).Update(msql.Datas{
-			`name`:        name,
 			`description`: description,
-			`type`:        _type,
 			`required`:    required,
 			`update_time`: tool.Time2Int(),
 		})

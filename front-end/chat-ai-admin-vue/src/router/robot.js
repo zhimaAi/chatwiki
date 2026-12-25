@@ -5,6 +5,16 @@ export default {
   redirect: '/robot/list',
   children: [
     {
+      path: '/robot-release-compare',
+      name: 'robotReleaseCompare',
+      component: () => import('@/views/robot/robot-config/basic-config/robot-release-compare.vue'),
+      meta: {
+        title: 'routes.basic.robot_release_compare',
+        hideTitle: true,
+        isCustomPage: true
+      }
+    },
+    {
       path: '/robot/list',
       name: 'robotList',
       component: () => import('../views/robot/robot-list/robot-list.vue'),

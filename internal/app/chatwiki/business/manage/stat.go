@@ -8,7 +8,6 @@ import (
 	"chatwiki/internal/app/chatwiki/i18n"
 	"chatwiki/internal/pkg/lib_web"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -254,18 +253,8 @@ func StatAnalyse(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_invalid`, `end_date`))))
 		return
 	}
-	condition := fmt.Sprintf(`date_series.date = ds.date and admin_user_id = %d and robot_id = %d and type = %d and ds.date >= '%s' and ds.date <= '%s'`, userId, robotId, _type, startDate, endDate)
 	channel := strings.TrimSpace(c.Query(`channel`))
-	if len(channel) > 0 {
-		condition = condition + fmt.Sprintf(`and app_type = '%s'`, channel)
-	}
-	m := msql.Model(fmt.Sprintf(`generate_series('%s'::date, '%s'::date, '1 day') AS date_series(date)`, startDate, endDate), define.Postgres).
-		Join(`llm_request_daily_stats ds`, condition, `left`).
-		Group(`date_series.date`).
-		Order(`date asc`).
-		Field(fmt.Sprintf(`to_char(date_series.date, 'YYYY-MM-DD') AS date,COALESCE(sum(amount), 0) as amount,%d as type`, _type))
-
-	result, err := m.Select()
+	result, err := dailyStats(userId, robotId, _type, startDate, endDate, channel)
 	if err != nil {
 		logs.Error(err.Error())
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
@@ -273,6 +262,21 @@ func StatAnalyse(c *gin.Context) {
 	}
 
 	c.String(http.StatusOK, lib_web.FmtJson(result, nil))
+}
+
+func dailyStats(userID, robotID, statType int, startDate, endDate, channel string) ([]msql.Params, error) {
+	// Keep the channel predicate in ON so days with no matching rows still return zero.
+	query := `SELECT to_char(days.day, 'YYYY-MM-DD') AS date, COALESCE(sum(ds.amount), 0) AS amount, $3::int AS type
+		FROM generate_series($1::date, $2::date, '1 day') AS days(day)
+		LEFT JOIN llm_request_daily_stats ds ON ds.date = days.day
+			AND ds.admin_user_id = $4 AND ds.robot_id = $5 AND ds.type = $3
+			AND ds.date BETWEEN $1 AND $2`
+	args := []any{startDate, endDate, statType, userID, robotID}
+	if channel != "" {
+		query += ` AND ds.app_type = $6`
+		args = append(args, channel)
+	}
+	return msql.RawValues(define.Postgres, query+` GROUP BY days.day ORDER BY days.day`, nil, args...)
 }
 
 func StatAiTipAnalyse(c *gin.Context) {

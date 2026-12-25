@@ -1,5 +1,5 @@
 <template>
-  <PromptDialog v-if="props.open && draft" :robot-info="draft" :robot-list="workflows" :saving="props.loading" @save="patch => emit('save', patch)" @cancel="emit('close')" />
+  <PromptDialog v-if="props.open && draft" :robot-info="draft" :robot-list="workflows" :saving="props.loading" :apply-label="props.applyLabel" @save="patch => emit('save', patch)" @cancel="emit('close')" />
 </template>
 
 <script setup>
@@ -15,6 +15,7 @@ const props = defineProps({
   robot: { type: Object, default: null },
   open: { type: Boolean, default: false },
   robotKey: { type: String, default: '' },
+  applyLabel: String,
   loading: { type: Boolean, default: false }
 })
 const emit = defineEmits(['close', 'save', 'variablesLoaded'])
@@ -35,24 +36,27 @@ watch([() => props.open, () => props.robotKey], async ([open, robotKey]) => {
   if (!open || !robotKey || !props.robot) return
   // 复用设置页的数据规范化；编辑器只修改副本，不把未保存的提示词写入共享表单。
   try {
-    robotStore.setRobotInfo(cloneConfig(props.robot))
-    draft.value = cloneConfig(robotStore.robotInfo)
+    draft.value = cloneConfig(props.robot)
+    if (typeof draft.value.prompt_struct === 'string') draft.value.prompt_struct = JSON.parse(draft.value.prompt_struct || '{}')
+    if (typeof draft.value.prompt_struct_default === 'string') draft.value.prompt_struct_default = JSON.parse(draft.value.prompt_struct_default || '{}')
   } catch {
     message.error(commonT('error_robot'))
     emit('close')
     return
   }
-  robotStore.chatVariables = []
-  const results = await Promise.allSettled([
-    getChatVariables({ robot_key: robotKey }),
-    getRobotList({ application_type: 1 })
-  ])
+  const historical = !!props.robot.previewVariables
+  const requests = [getRobotList({ application_type: 1 })]
+  if (!historical) {
+    robotStore.chatVariables = []
+    requests.push(getChatVariables({ robot_key: robotKey, with_draft: 1 }))
+  }
+  const results = await Promise.allSettled(requests)
   if (!props.open || robotKey !== props.robotKey || version !== requestVersion) return
-  variablesReady = true
+  variablesReady = !historical
   try {
-    const [variables, robots] = results
+    const [robots, variables] = results
     if (robots.status === 'fulfilled' && Array.isArray(robots.value?.data)) workflows.value = robots.value.data
-    if (variables.status === 'fulfilled' && Array.isArray(variables.value?.data)) {
+    if (variables?.status === 'fulfilled' && Array.isArray(variables.value?.data)) {
       const list = variables.value.data.map(item => ({ ...item, options: item.options ? JSON.parse(item.options) : [] }))
       robotStore.chatVariables = list
     }

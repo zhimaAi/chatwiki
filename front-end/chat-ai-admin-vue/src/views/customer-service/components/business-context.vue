@@ -11,6 +11,7 @@ import { message } from 'ant-design-vue'
 import { useCustomerServiceStore } from '@/stores/modules/customer-service'
 import { useRobotStore } from '@/stores/modules/robot'
 import { useLocaleStoreWithOut } from '@/stores/modules/locale'
+import { wasErrorReported } from '@/utils/http/axios/config'
 import { resolveRobotDraft } from '@/utils/robot-draft'
 import { getRobotInfo, saveRobot } from '@/api/robot'
 import { useI18n } from '@/hooks/web/useI18n'
@@ -102,7 +103,7 @@ function saveAction(task) {
     }
     return true
   }).catch(err => {
-    if (isCurrent()) message.error(err.message || t('save_failed'))
+    if (isCurrent() && !wasErrorReported(err)) message.error(err.message || t('save_failed'))
     return false
   }).finally(() => { pending.value-- })
 }

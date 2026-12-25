@@ -43,7 +43,8 @@
       :class="{ 'switch-item': !compact }"
       :checkedValue="1"
       :unCheckedValue="0"
-      v-model:checked="robotInfo.sensitive_words_switch"
+      :checked="robotInfo.sensitive_words_switch"
+      :disabled="readOnly"
       :checked-children="t('switch_on')"
       :un-checked-children="t('switch_off')"
     /></template>
@@ -53,17 +54,22 @@
 import { inject } from 'vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import EditBox from './edit-box.vue'
+import { useSettingsEdit } from '../settings-edit'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.sensitive-words')
 defineProps({ compact: { type: Boolean, default: false } })
 
 const { robotInfo, updateRobotInfo } = inject('robotInfo')
+const { readOnly, edit } = useSettingsEdit()
 
 const toManagePage = () => {
   window.open(`/#/user/sensitive-words`)
 }
 
-const handleEdit = () => {
-  updateRobotInfo({})
+const handleEdit = (checked) => {
+  edit(() => {
+    robotInfo.sensitive_words_switch = checked
+    return updateRobotInfo({ sensitive_words_switch: checked })
+  })
 }
 </script>

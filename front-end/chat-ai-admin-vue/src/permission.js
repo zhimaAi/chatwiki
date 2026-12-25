@@ -14,11 +14,9 @@ import { i18n } from '@/locales'
 function toLogin(to, from, next) {
   if (to.path === '/login') {
     next()
-  } else if (isCustomerServiceClawbotRoute(to)) {
-    // 新版深链需要恢复应用、菜单及布局模式；登录页按现有约定解码 redirect。
-    next({ path: '/login', query: { redirect: encodeURIComponent(to.fullPath) } })
   } else {
-    next(`/login?redirect=${to.path}`)
+    // Keep the full path and query for the login page to decode.
+    next({ path: '/login', query: { redirect: encodeURIComponent(to.fullPath) } })
   }
 }
 

@@ -6,52 +6,35 @@ import (
 	"bytes"
 	"chatwiki/internal/app/user_domain_service/define"
 	"chatwiki/internal/pkg/lib_web"
+	"crypto/rand"
 	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
 	"github.com/zhimaAi/go_tools/logs"
-	"github.com/zhimaAi/go_tools/tool"
 )
 
 type SaveCertReq struct {
 	Url               string `form:"url" json:"url" binding:"required"`
 	SslCertificate    string `form:"ssl_certificate" json:"ssl_certificate" binding:"required"`
 	SslCertificateKey string `form:"ssl_certificate_key" json:"ssl_certificate_key" binding:"required"`
-	Upstream          string `form:"upstream" json:"upstream"`
 	Label             string `form:"label" json:"label"`
 }
 
 func SaveCert(c *gin.Context) {
 	var (
-		req     = SaveCertReq{}
-		err     error
-		isRobot bool
+		req = SaveCertReq{}
+		err error
 	)
 	if err = c.ShouldBind(&req); err != nil {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, err))
 		return
 	}
-	if req.Upstream == "" {
-		if cast.ToInt(req.Label) == define.RobotDomainLabel {
-			isRobot = true
-			req.Upstream = define.Config.ChatWiki[`host`] + `:` + define.Config.ChatWiki[`port_h5`]
-		} else {
-			req.Upstream = define.Config.ChatWiki[`host`] + `:` + define.Config.ChatWiki[`port`]
-		}
-	}
-	if err = writeConf(req.Url, req.Upstream, true, isRobot); err != nil {
-		logs.Error(err.Error())
-		c.String(http.StatusOK, lib_web.FmtJson(nil, err))
-		return
-	}
-
-	if err = writeCert(req.Url, req.SslCertificate, req.SslCertificateKey); err != nil {
+	if err = writeConf(req.Url, req.Label, &req); err != nil {
 		logs.Error(err.Error())
 		c.String(http.StatusOK, lib_web.FmtJson(nil, err))
 		return
@@ -74,20 +57,14 @@ type SaveConfReq struct {
 
 func SaveConf(c *gin.Context) {
 	var (
-		req     = SaveConfReq{}
-		err     error
-		isRobot bool
+		req = SaveConfReq{}
+		err error
 	)
 	if err = c.ShouldBind(&req); err != nil {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, err))
 		return
 	}
-	upstream := define.Config.ChatWiki[`host`] + `:` + define.Config.ChatWiki[`port`]
-	if cast.ToInt(req.Label) == define.RobotDomainLabel {
-		isRobot = true
-		upstream = define.Config.ChatWiki[`host`] + `:` + define.Config.ChatWiki[`port_h5`]
-	}
-	if err = writeConf(req.Url, upstream, false, isRobot); err != nil {
+	if err = writeConf(req.Url, req.Label, nil); err != nil {
 		logs.Error(err.Error())
 		c.String(http.StatusOK, lib_web.FmtJson(nil, err))
 		return
@@ -103,13 +80,19 @@ func SaveConf(c *gin.Context) {
 	c.String(http.StatusOK, lib_web.FmtJson(nil, nil))
 }
 
-func writeConf(domain, upstream string, isHttps, isRobot bool) error {
-	path := "/etc/nginx/conf.d"
-	// check file exist
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		if err := os.MkdirAll(path, 0755); err != nil {
-			return fmt.Errorf("failed to create directory: %w", err)
-		}
+const (
+	confDir = "/etc/nginx/conf.d"
+	certDir = "/etc/nginx/cert"
+)
+
+func writeConf(domain, label string, cert *SaveCertReq) error {
+	if err := lib_web.ValidateDiyDomain(domain); err != nil {
+		return err
+	}
+	isRobot := cast.ToInt(label) == define.RobotDomainLabel
+	upstream := define.Config.ChatWiki[`host`] + `:` + define.Config.ChatWiki[`port`]
+	if isRobot {
+		upstream = define.Config.ChatWiki[`host`] + `:` + define.Config.ChatWiki[`port_h5`]
 	}
 
 	// tpl
@@ -184,97 +167,134 @@ server {
 	}
 
 	conf := fmt.Sprintf(httpConf, domain, domain, domain, openDocConf, upstream, note)
-	if isHttps {
+	if cert != nil {
 		conf += fmt.Sprintf(httpsConf, domain, domain, domain, domain, domain, openDocConf, upstream, note)
 	}
 
-	// conf path
-	confFilePath := path + `/` + fmt.Sprintf("%s.conf", domain)
-	confFilePathBackup := path + `/` + fmt.Sprintf("%s.conf.bak%d", domain, time.Now().Unix())
+	files := []domainFile{{dir: confDir, name: domain + ".conf", content: conf, mode: 0644}}
+	if cert != nil {
+		files = append(files,
+			domainFile{dir: certDir, name: domain + ".crt", content: cert.SslCertificate, mode: 0644},
+			domainFile{dir: certDir, name: domain + ".key", content: cert.SslCertificateKey, mode: 0600},
+		)
+	}
+	return writeDomainFiles(files)
+}
 
-	// backup
-	if _, err := os.Stat(confFilePath); err == nil {
-		if err := tool.WriteFile(confFilePathBackup, conf); err != nil {
-			return fmt.Errorf("failed to create backup file: %w", err)
+func openDomainDir(path string) (*os.Root, error) {
+	// OpenRoot follows symlinks in its own path. Only accept real directories.
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("invalid nginx directory: %s", path)
+	}
+	return os.OpenRoot(path)
+}
+
+func domainFileExists(root *os.Root, name string) (bool, error) {
+	info, err := root.Lstat(name)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("invalid nginx file: %s", name)
+	}
+	return true, nil
+}
+
+type domainFile struct {
+	dir, name, content string
+	mode               os.FileMode
+	root               *os.Root
+	backup             string
+}
+
+func writeDomainFiles(files []domainFile) error {
+	// Check every target and its exact backup path before replacing any file.
+	stamp := time.Now().Unix()
+	for i := range files {
+		f := &files[i]
+		if err := os.MkdirAll(f.dir, 0755); err != nil {
+			return err
+		}
+		root, err := openDomainDir(f.dir)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		f.root = root
+		exists, err := domainFileExists(root, f.name)
+		if err != nil {
+			return err
+		}
+		if exists {
+			f.backup = fmt.Sprintf("%s.bak%d", f.name, stamp)
+			if _, err := domainFileExists(root, f.backup); err != nil {
+				return err
+			}
 		}
 	}
-
-	// write conf
-	if err := tool.WriteFile(confFilePath, conf); err != nil {
-		return fmt.Errorf("failed to write configuration file: %w", err)
+	for _, f := range files {
+		if f.backup != "" {
+			if err := replaceDomainFile(f.root, f.backup, f.content, f.mode); err != nil {
+				return err
+			}
+		}
+		if err := replaceDomainFile(f.root, f.name, f.content, f.mode); err != nil {
+			return err
+		}
 	}
-
 	return nil
 }
 
-// writeCert write SSL
-func writeCert(domain, crt, key string) error {
-	path := "/etc/nginx/cert/"
-	// check file exist
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		if err := os.MkdirAll(path, 0755); err != nil {
-			return fmt.Errorf("failed to create directory: %w", err)
-		}
+// Replace the directory entry without writing through an existing hard link.
+func replaceDomainFile(root *os.Root, name, content string, mode os.FileMode) error {
+	tmp := ".domain-" + rand.Text()
+	file, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
 	}
-
-	crtFilePath := path + `/` + fmt.Sprintf("%s.crt", domain)
-	crtFilePathBackup := path + `/` + fmt.Sprintf("%s.crt.bak%d", domain, time.Now().Unix())
-
-	// backup
-	if _, err := os.Stat(crtFilePath); err == nil {
-		if err := tool.WriteFile(crtFilePathBackup, crt); err != nil {
-			return fmt.Errorf("failed to create backup file for certificate: %w", err)
-		}
+	defer root.Remove(tmp)
+	_, writeErr := file.WriteString(content)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return writeErr
 	}
-
-	// write cert
-	if err := tool.WriteFile(crtFilePath, crt); err != nil {
-		return fmt.Errorf("failed to write certificate file: %w", err)
+	if closeErr != nil {
+		return closeErr
 	}
-
-	// key path
-	keyFilePath := path + `/` + fmt.Sprintf("%s.key", domain)
-	keyFilePathBackup := path + `/` + fmt.Sprintf("%s.key.bak%d", domain, time.Now().Unix())
-
-	// backup
-	if _, err := os.Stat(keyFilePath); err == nil {
-		if err := tool.WriteFile(keyFilePathBackup, key); err != nil {
-			return fmt.Errorf("failed to create backup file for key: %w", err)
-		}
-	}
-
-	// write key
-	if err := tool.WriteFile(keyFilePath, key); err != nil {
-		return fmt.Errorf("failed to write key file: %w", err)
-	}
-
-	return nil
+	return root.Rename(tmp, name)
 }
 
 func deleteFile(domain string) error {
-	path := "/etc/nginx/conf.d/"
-	pathCert := "/etc/nginx/cert/"
-	confFilePath := filepath.Join(path, fmt.Sprintf("%s.conf", domain))
-	if _, err := os.Stat(confFilePath); err == nil {
-		if err := os.Remove(confFilePath); err != nil {
-			return fmt.Errorf("failed to delete %s: %w", confFilePath, err)
+	if err := lib_web.ValidateDiyDomain(domain); err != nil {
+		return err
+	}
+	for _, target := range []struct{ dir, suffix string }{
+		{confDir, ".conf"}, {certDir, ".crt"}, {certDir, ".key"},
+	} {
+		root, err := openDomainDir(target.dir)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		name := domain + target.suffix
+		exists, err := domainFileExists(root, name)
+		if err == nil && exists {
+			err = root.Remove(name)
+		}
+		root.Close()
+		if err != nil {
+			return fmt.Errorf("failed to delete %s: %w", name, err)
 		}
 	}
-
-	crtFilePath := filepath.Join(pathCert, fmt.Sprintf("%s.crt", domain))
-	if _, err := os.Stat(crtFilePath); err == nil {
-		if err := os.Remove(crtFilePath); err != nil {
-			return fmt.Errorf("failed to delete %s: %w", crtFilePath, err)
-		}
-	}
-
-	keyFilePath := filepath.Join(pathCert, fmt.Sprintf("%s.key", domain))
-	if _, err := os.Stat(keyFilePath); err == nil {
-		if err := os.Remove(keyFilePath); err != nil {
-			return fmt.Errorf("failed to delete %s: %w", keyFilePath, err)
-		}
-	}
-
 	return nil
 }
 

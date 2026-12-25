@@ -320,6 +320,18 @@ func ChatWelcome(c *gin.Context) {
 		return
 	}
 	dialogueId := cast.ToInt(c.PostForm(`dialogue_id`))
+	if chatBaseParam.RobotPreview && dialogueId > 0 {
+		dialogue, err := common.GetDialogueInfo(dialogueId, chatBaseParam.AdminUserId, cast.ToInt(chatBaseParam.Robot[`id`]), chatBaseParam.Openid)
+		if err != nil {
+			logs.Error(err.Error())
+			common.FmtError(c, `sys_err`)
+			return
+		}
+		if len(dialogue) == 0 {
+			common.FmtError(c, `param_invalid`, `dialogue_id`)
+			return
+		}
+	}
 	//database dispose
 	saveCustomerInfo(c, chatBaseParam)
 	chatBaseParam.Customer, _ = common.GetCustomerInfo(chatBaseParam.Openid, chatBaseParam.AdminUserId)

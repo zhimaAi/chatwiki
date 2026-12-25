@@ -158,6 +158,7 @@ const { t: commonT } = useI18n('views.customer-service.index')
 
 const route = useRoute()
 const customerContext = inject('customerRobotContext', null)
+const draftContext = inject('robotDraftContext', null)
 const props = defineProps({
   compact: { type: Boolean, default: false },
   robotKey: {
@@ -238,18 +239,22 @@ const handleOk = async () => {
   if (form.variable_type == 'select_one' || form.variable_type == 'checkbox_switch') {
     max_input_length = 1
   }
+  const saveCtx = customerContext || draftContext
   const params = {
     ...form,
     max_input_length,
     must_input: form.must_input ? 1 : 0,
-    options: JSON.stringify(options)
+    options: JSON.stringify(options),
+    ...(saveCtx ? { is_draft: 1 } : {})
   }
   if (props.compact) { saving.value = true; saveFailed.value = false }
   try {
-    const res = await (customerContext ? customerContext.saveAction(() => createChatVariable(params)) : createChatVariable(params))
+    const res = await (saveCtx ? saveCtx.saveAction(() => createChatVariable(params)) : createChatVariable(params))
     if (props.compact && (res === false || (res?.res !== undefined && res.res !== 0))) { saveFailed.value = true; return }
     if (res === false) return
-    message.success(form.id ? t('msg_update_success') : t('msg_create_success'))
+    if (!draftContext || customerContext) {
+      message.success(form.id ? t('msg_update_success') : t('msg_create_success'))
+    }
     open.value = false
     emit('ok')
   } catch {

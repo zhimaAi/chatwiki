@@ -110,8 +110,8 @@
     <template #extra>
       <div class="actions-box">
         <a-flex :gap="8">
-          <a-button size="small" @click="handleOpenRecallSettingsAlert">{{ t('btn_recall_settings') }}</a-button>
-          <a-button size="small" @click="handleOpenSelectLibraryAlert">{{ t('btn_associate_knowledge_base') }}</a-button>
+          <a-button size="small" :disabled="readOnly" @click="edit(handleOpenRecallSettingsAlert)">{{ t('btn_recall_settings') }}</a-button>
+          <a-button size="small" :disabled="isPreview" @click="handleOpenSelectLibraryAlert">{{ t('btn_associate_knowledge_base') }}</a-button>
         </a-flex>
       </div>
     </template>
@@ -132,7 +132,7 @@
           </div>
           <div class="desc-info-block">{{ item.library_intro }}</div>
         </div>
-        <div class="close-btn" v-if="item.id != robotInfo.default_library_id" @click.stop="handleRemoveCheckedLibrary(item)">
+        <div class="close-btn" v-if="!isPreview && item.id != robotInfo.default_library_id" @click.stop="handleRemoveCheckedLibrary(item)">
           <CloseCircleOutlined />
         </div>
       </div>
@@ -177,6 +177,7 @@ import EditBox from '../edit-box.vue'
 import LibrarySelectAlert from './library-select-alert.vue'
 import RecallSettingsAlert from './recall-settings-alert.vue'
 import { getModelNameText } from '@/components/model-select/index.js'
+import { useSettingsEdit } from '../../settings-edit'
 import { useI18n } from '@/hooks/web/useI18n'
 import LibraryExpireStatus from '@/components/library-expire-status/index.vue'
 
@@ -188,6 +189,7 @@ import { getSpecifyAbilityConfig } from '@/api/explore/index.js'
 
 const isEdit = ref(false)
 
+const { isPreview, readOnly, edit } = useSettingsEdit()
 const { robotInfo, updateRobotInfo } = inject('robotInfo')
 
 const formState = reactive({
@@ -320,7 +322,7 @@ const handleShowNoLibraryTip = () => {
 formState.rerank_use_model = robotInfo.rerank_use_model || undefined
 
 watchEffect(() => {
-  formState.library_ids = robotInfo.library_ids.split(',')
+  formState.library_ids = (robotInfo.library_ids || '').split(',').filter(Boolean)
   formState.rerank_status = robotInfo.rerank_status || 0
   formState.rerank_use_model = robotInfo.rerank_use_model || undefined
   formState.rerank_model_config_id = robotInfo.rerank_model_config_id || ''
@@ -330,7 +332,8 @@ watchEffect(() => {
   formState.meta_search_switch = robotInfo.meta_search_switch
   formState.meta_search_type = robotInfo.meta_search_type
   formState.meta_search_condition_list = robotInfo.meta_search_condition_list
-  formState.rrf_weight = robotInfo.rrf_weight != '' ? JSON.parse(robotInfo.rrf_weight) : {vector: 0, search: 0}
+  const weight = robotInfo.rrf_weight
+  formState.rrf_weight = (typeof weight === 'string' ? JSON.parse(weight || '{}') : weight) || { vector: 0, search: 0 }
   formState.recall_neighbor_switch = robotInfo.recall_neighbor_switch
   formState.recall_group_info_switch = robotInfo.recall_group_info_switch
   formState.recall_neighbor_top_k = robotInfo.recall_neighbor_top_k

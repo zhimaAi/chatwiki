@@ -3,6 +3,8 @@
 package lib_web
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -63,4 +65,18 @@ func GetRequestDomain(c *gin.Context) string {
 		host = strings.Split(host, ":")[0]
 	}
 	return host
+}
+
+var domainLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+
+func ValidateDiyDomain(domain string) error {
+	if len(domain) > 253 || !strings.Contains(domain, ".") {
+		return fmt.Errorf("invalid domain")
+	}
+	for _, label := range strings.Split(domain, ".") {
+		if !domainLabel.MatchString(label) {
+			return fmt.Errorf("invalid domain")
+		}
+	}
+	return nil
 }

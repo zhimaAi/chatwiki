@@ -5,7 +5,7 @@ const baseURL = import.meta.env.VITE_BASE_API_URL
 
 // 获取默认库的接口
 export const getBindLibList = ({ library_key }) => {
-  return request.get({ url: '/open/doc/bindLibList/api?library_key=' + library_key })
+  return request.get({ url: '/open/doc/bindLibList/api', params: { library_key } })
 }
 
 export const getAiMessage = (data) => {

@@ -18,7 +18,7 @@
       :loading="taskLoading"
       row-key="id"
       :pagination="taskPagination"
-      :scroll="{ x: 1010 }"
+      :scroll="{ x: 1310 }"
       table-layout="fixed"
       @change="handleTableChange"
     >
@@ -83,6 +83,23 @@
             {{ getStatusConfig(record).text }}
           </span>
         </template>
+        <template v-else-if="column.dataIndex === 'auto_update_type'">
+          <button
+            type="button"
+            class="schedule-button"
+            :class="{ enabled: record.auto_update_type }"
+            :title="scheduleText(record)"
+            @click="openSchedule(record)"
+          >
+            <ClockCircleOutlined v-if="record.auto_update_type" />
+            <CloseCircleOutlined v-else />
+            <span>{{ scheduleText(record) }}</span>
+            <EditOutlined />
+          </button>
+        </template>
+        <template v-else-if="column.dataIndex === 'last_update_time'">
+          {{ formatTime(record.last_update_time).slice(0, 10) }}
+        </template>
         <template v-else-if="column.dataIndex === 'action'">
           <div class="action-list">
             <a
@@ -98,6 +115,19 @@
       </template>
     </a-table>
 
+    <a-modal
+      :open="!!editingId"
+      :title="t('schedule_edit')"
+      :width="560"
+      :ok-text="t('schedule_save')"
+      :cancel-text="t('btn_cancel')"
+      :confirm-loading="saving"
+      :mask-closable="false"
+      @ok="saveSchedule"
+      @cancel="!saving && (editingId = null)"
+    >
+      <WebToSkillSchedule ref="scheduleRef" v-model="schedule" :disabled="saving" />
+    </a-modal>
     <CreateWebToSkillModal v-model:visible="createModalVisible" @confirm="handleCreateConfirm" />
     <WebToSkillLogModal v-model:visible="logModalVisible" :task-id="logTaskId" />
   </div>
@@ -108,6 +138,9 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
   CheckCircleFilled,
   ClockCircleFilled,
+  ClockCircleOutlined,
+  CloseCircleOutlined,
+  EditOutlined,
   ExclamationCircleFilled,
   LoadingOutlined,
   PlusOutlined
@@ -118,12 +151,14 @@ import { useUserStore } from '@/stores/modules/user'
 import { setShowReqError } from '@/utils/http/axios/config'
 import {
   getWebToSkillTaskList,
+  setWebToSkillAutoUpdate,
   deleteWebToSkillTask,
   installWebToSkill,
   regenerateWebToSkillTask,
   stopWebToSkillTask,
   updateWebToSkillTask
 } from '@/api/clawbot'
+import WebToSkillSchedule from './WebToSkillSchedule.vue'
 import CreateWebToSkillModal from './CreateWebToSkillModal.vue'
 import WebToSkillLogModal from './WebToSkillLogModal.vue'
 
@@ -146,6 +181,8 @@ const columns = computed(() => [
   { title: t('column_create_time'), dataIndex: 'create_time', key: 'create_time', width: 160 },
   { title: t('column_web_count'), dataIndex: 'web_count', key: 'web_count', width: 320 },
   { title: t('column_status'), dataIndex: 'status', key: 'status', width: 130 },
+  { title: t('column_auto_update'), dataIndex: 'auto_update_type', width: 170 },
+  { title: t('column_last_update'), dataIndex: 'last_update_time', width: 130 },
   { title: t('column_action'), dataIndex: 'action', key: 'action', width: 200 }
 ])
 
@@ -206,6 +243,55 @@ const formatTime = (time) => {
 }
 
 const isRequestSuccess = (res) => res && (res.res === 0 || res.code === 0)
+
+const editingId = ref(null)
+const saving = ref(false)
+const scheduleRef = ref()
+const schedule = ref({ auto_update_type: 0, auto_update_days: [] })
+
+const scheduleText = (record) => {
+  const days = record.auto_update_days || []
+  const separator = t('schedule_separator')
+  switch (record.auto_update_type) {
+    case 1:
+      return t('schedule_every_day')
+    case 2: {
+      const weekdays = t('schedule_short_weekdays').split(',')
+      return t('schedule_every_week', { days: days.map((d) => weekdays[d - 1]).join(separator) })
+    }
+    case 3:
+      return t('schedule_every_month', { days: days.join(separator) })
+    default:
+      return t('schedule_disabled')
+  }
+}
+
+const openSchedule = (record) => {
+  schedule.value = {
+    auto_update_type: record.auto_update_type || 0,
+    auto_update_days: [...(record.auto_update_days || [])]
+  }
+  editingId.value = record.id
+}
+
+const saveSchedule = async () => {
+  if (saving.value || !scheduleRef.value.validate()) return
+  saving.value = true
+  try {
+    const res = await setWebToSkillAutoUpdate({ id: editingId.value, ...schedule.value })
+    if (!isRequestSuccess(res)) {
+      message.error(res?.msg || t('schedule_save_failed'))
+      return
+    }
+    editingId.value = null
+    message.success(t('schedule_saved'))
+    await loadTaskList({ silent: true })
+  } catch (error) {
+    message.error(error?.message || t('schedule_save_failed'))
+  } finally {
+    saving.value = false
+  }
+}
 
 const getActions = (record) => {
   const status = Number(record.status)
@@ -520,6 +606,31 @@ onBeforeUnmount(stopPolling)
 </script>
 
 <style scoped lang="less">
+.schedule-button {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: #858993;
+  background: #f5f5f7;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+
+  &.enabled {
+    color: #1677ff;
+    background: #e8f1ff;
+  }
+
+  span:not(.anticon) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
 .info-box {
   white-space: pre-line;
 }

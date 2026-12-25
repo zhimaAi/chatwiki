@@ -44,15 +44,17 @@ func (u *UploadInfo) GetDocType() int {
 }
 
 type ChatBaseParam struct {
-	AppType        string
-	AppInfo        msql.Params
-	Openid         string
-	ClientIP       string `json:"-"`
-	AdminUserId    int
-	Robot          msql.Params
-	Customer       msql.Params
-	RelUserId      int
-	UseNewDialogue int // For webapp and embedded website (C-end), whether to use a new conversation (with history conversations displayed): 1 = use new conversation
+	AppType          string
+	AppInfo          msql.Params
+	Openid           string
+	ClientIP         string `json:"-"`
+	AdminUserId      int
+	Robot            msql.Params
+	Customer         msql.Params
+	RelUserId        int
+	RobotPreview     bool
+	PreviewVariables []msql.Params `json:"-"` // nil inherits live variables; an empty slice clears them.
+	UseNewDialogue   int           // For webapp and embedded website (C-end), whether to use a new conversation (with history conversations displayed): 1 = use new conversation
 }
 
 type ChatRequestParam struct {

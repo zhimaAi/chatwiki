@@ -43,12 +43,13 @@ export const publishRobot = (data) => {
   })
 }
 
-export const undoRobotDraft = (data) => {
-  return request.post({
-    url: '/manage/undoRobotDraft',
-    data
-  })
-}
+export const getRobotReleases = (params) => request.get({ url: '/manage/robotReleases', params })
+
+export const getRobotReleaseDetail = (params) => request.get({ url: '/manage/robotReleaseDetail', params })
+
+export const restoreRobotRelease = (data) => request.post({ url: '/manage/restoreRobotRelease', data })
+
+export const saveRobotPreviewDraft = (data) => request.post({ url: '/manage/saveRobotPreviewDraft', data })
 
 export const getRobotRateLimitConf = (params = {}) => {
   return request.get({

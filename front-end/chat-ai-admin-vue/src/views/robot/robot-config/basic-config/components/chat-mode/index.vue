@@ -56,7 +56,7 @@
     </template>
     <template #extra>
       <div class="actions-box">
-        <a-button size="small" @click="handleEdit(true)">{{ t('btn_edit') }}</a-button>
+        <a-button :disabled="readOnly" size="small" @click="edit(handleEdit)">{{ t('btn_edit') }}</a-button>
       </div>
     </template>
     <div class="setting-info-block">
@@ -94,7 +94,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, inject, toRaw } from 'vue'
+import { ref, inject } from 'vue'
 import { useI18n } from '@/hooks/web/useI18n'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.chat-mode.index')
@@ -102,37 +102,19 @@ const isEdit = ref(false)
 import EditBox from '../edit-box.vue'
 import { QuestionCircleOutlined } from '@ant-design/icons-vue'
 import ChatEditAlert from './chat-edit-alert.vue'
+import { useSettingsEdit } from '../../settings-edit'
 const ChatEditAlertRef = ref(null)
 
 const { robotInfo, updateRobotInfo } = inject('robotInfo')
-
-const formState = reactive({
-  chat_type: robotInfo.chat_type,
-  library_qa_direct_reply_score: robotInfo.library_qa_direct_reply_score,
-  library_qa_direct_reply_switch: robotInfo.library_qa_direct_reply_switch,
-  library_multimodal_direct_reply_switch: Number(robotInfo.library_multimodal_direct_reply_switch) === 2 ? 2 : 1,
-  mixture_qa_direct_reply_score: robotInfo.mixture_qa_direct_reply_score,
-  mixture_qa_direct_reply_switch: robotInfo.mixture_qa_direct_reply_switch
-})
+const { readOnly, edit } = useSettingsEdit()
 
 const onSave = (data) => {
-  formState.chat_type = data.chat_type
-  formState.library_qa_direct_reply_score = data.library_qa_direct_reply_score
-  formState.library_qa_direct_reply_switch = data.library_qa_direct_reply_switch
-  formState.library_multimodal_direct_reply_switch = data.library_multimodal_direct_reply_switch
-  formState.mixture_qa_direct_reply_score = data.mixture_qa_direct_reply_score
-  formState.mixture_qa_direct_reply_switch = data.mixture_qa_direct_reply_switch
-
-  handleSave()
-}
-
-const handleSave = () => {
-  updateRobotInfo({ ...toRaw(formState) })
+  updateRobotInfo({ ...data })
   isEdit.value = false
 }
 
 const handleEdit = () => {
-  ChatEditAlertRef.value.open(toRaw(formState))
+  ChatEditAlertRef.value.open(robotInfo)
   isEdit.value = true
 }
 </script>

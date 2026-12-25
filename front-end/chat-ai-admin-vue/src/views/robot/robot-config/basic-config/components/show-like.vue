@@ -32,7 +32,8 @@
       :class="{ 'switch-item': !compact }"
       :checkedValue="1"
       :unCheckedValue="0"
-      v-model:checked="robotInfo.feedback_switch"
+      :checked="robotInfo.feedback_switch"
+      :disabled="readOnly"
       :checked-children="t('btn_on')"
       :un-checked-children="t('btn_off')"
     /></template>
@@ -42,13 +43,18 @@
 import { inject } from 'vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import EditBox from './edit-box.vue'
+import { useSettingsEdit } from '../settings-edit'
 
 const { t } = useI18n('views.robot.robot-config.basic-config.components.show-like')
 defineProps({ compact: { type: Boolean, default: false } })
 
 const { robotInfo, updateRobotInfo } = inject('robotInfo')
+const { readOnly, edit } = useSettingsEdit()
 
-const handleEdit = () => {
-  updateRobotInfo({})
+const handleEdit = (checked) => {
+  edit(() => {
+    robotInfo.feedback_switch = checked
+    return updateRobotInfo({ feedback_switch: checked })
+  })
 }
 </script>

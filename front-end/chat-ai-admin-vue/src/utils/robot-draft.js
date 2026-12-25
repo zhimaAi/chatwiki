@@ -14,7 +14,7 @@ export const resolveRobotDraft = (published, useDraft = true, lang = 'zh-CN') =>
   const publishedConfigs = typeof published.multi_lang_configs === 'string'
     ? JSON.parse(published.multi_lang_configs || '[]')
     : published.multi_lang_configs || []
-  const configs = new Map(publishedConfigs.map((item) => [item.lang_key, { ...item }]))
+  const configs = new Map((draft?.replace_lang_configs ? [] : publishedConfigs).map((item) => [item.lang_key, { ...item }]))
 
   for (const item of draft?.lang_configs || []) {
     configs.set(item.lang_key, { ...configs.get(item.lang_key), ...item })
@@ -27,6 +27,18 @@ export const resolveRobotDraft = (published, useDraft = true, lang = 'zh-CN') =>
     }
     return item
   })
+
+  if (info.multi_lang_configs.length === 0) {
+    info.multi_lang_configs = [{
+      lang_key: 'zh-CN',
+      welcomes: info.welcomes || '{"content":"","question":[]}',
+      unknown_question_prompt: info.unknown_question_prompt || '{"content":"","question":[]}',
+      tips_before_answer_switch: String(info.tips_before_answer_switch === true || info.tips_before_answer_switch === 'true' || info.tips_before_answer_switch === 1 || info.tips_before_answer_switch === '1'),
+      tips_before_answer_content: info.tips_before_answer_content || '',
+      enable_common_question: String(info.enable_common_question === true || info.enable_common_question === 'true' || info.enable_common_question === 1 || info.enable_common_question === '1'),
+      common_question_list: info.common_question_list || '[]'
+    }]
+  }
 
   const currentConfig = info.multi_lang_configs.find((item) => item.lang_key === lang)
   for (const key of languageFields) {

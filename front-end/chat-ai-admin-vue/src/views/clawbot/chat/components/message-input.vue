@@ -23,16 +23,16 @@
       <div class="message-footer-left">
         <ChatModelSelect
           class="chat-model-select"
-          :disabled="props.modelLoading || configLocked"
+          :disabled="props.modelLoading || props.configDisabled || configLocked"
           :modeId="props.modeId"
           :modeName="props.modeName"
           @change="handleModelChange"
         />
         <div class="quick-entry-list" :class="{ locked: configLocked }">
-          <div class="quick-entry-item" @click="handleOpenPrompt">
+          <button class="quick-entry-item persona-button" type="button" :disabled="configLocked || props.configDisabled" @click="handleOpenPrompt">
             <UserOutlined />
             <span>{{ t('label_persona') }}</span>
-          </div>
+          </button>
           <div class="quick-entry-item" @click="handleOpenSkill">
             <StarOutlined />
             <span>{{ t('label_skill') }}</span>
@@ -97,6 +97,7 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  configDisabled: Boolean,
   modelLoading: {
     type: Boolean,
     default: false
@@ -148,7 +149,7 @@ const placeholderText = computed(() => {
 })
 
 const disabled = computed(() => {
-  if (props.modelLoading) {
+  if (props.modelLoading || props.configDisabled) {
     return true
   }
 
@@ -164,7 +165,7 @@ const handleModelChange = (model) => {
 }
 
 const handleOpenPrompt = () => {
-  if (configLocked.value) return
+  if (configLocked.value || props.configDisabled) return
   emit('openPrompt')
 }
 
@@ -207,6 +208,8 @@ const stopMessage = () => {
 </script>
 
 <style lang="less" scoped>
+.persona-button { border: none; background: transparent; font: inherit; }
+.persona-button:disabled { cursor: not-allowed; }
 .message-input-wrapper {
   width: 100%;
   max-width: 800px;
