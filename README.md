@@ -161,6 +161,13 @@ Feel free to contact us for help or to provide suggestions to improve ChatWiki. 
 ---
 For the complete changelog, please click 👉️👉️[UpdateLog.md](./UpdateLog.md)
 
+**2026/12/31**
+
+1.Users can now select tags to give quick feedback when they dislike a response<br/>
+2.The redesigned robot Function Center now organizes features into tabs and cards<br/>
+3.Built-in Agent tools now validate argument types when called and report type mismatches without interrupting the Agent’s response<br/>
+4.[STD] Renewing the Flagship Edition no longer opens the Enterprise Edition renewal dialog<br/>
+
 **2026/12/25**
 
 1.[STD] AI reply suggestions now retrieve content only from Q&A knowledge bases<br/>
@@ -179,13 +186,6 @@ For the complete changelog, please click 👉️👉️[UpdateLog.md](./UpdateLo
 2.Restyled the right-aligned type labels in the redesigned robot selector<br/>
 3.Removed direct data table management from chatbots. Importing an older `.csl` file no longer restores direct links between chatbots and data tables. To work with data tables, use data table nodes in a linked workflow<br/>
 4.Added a Goods Library tab and shortcut for Agents in the redesigned interface<br/>
-
-**2026/12/11**
-
-1.Cached conversation variable settings to keep the dialog from reopening repeatedly<br/>
-2.[STD] Added a solutions overview to the product experience section on the official website<br/>
-3.Improved index generation and rebuilding for both Q&A knowledge base modes: indexing questions only and indexing questions and answers together<br/>
-4.Refined knowledge base group display and sorting<br/>
 
 ## License
 

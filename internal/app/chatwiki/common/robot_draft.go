@@ -42,7 +42,7 @@ enable_question_optimize optimize_question_model_config_id optimize_question_use
 optimize_question_enable_thinking optimize_question_reasoning_effort
 enable_question_guide question_guide_num question_guide_mode question_guide_prompt question_guide_workflow_key
 welcomes unknown_question_prompt tips_before_answer_switch tips_before_answer_content enable_common_question common_question_list
-answer_source_switch think_switch feedback_switch sensitive_words_switch cache_config`
+answer_source_switch think_switch feedback_switch feedback_tags sensitive_words_switch cache_config`
 
 type RobotDraftData struct {
 	Robot              msql.Params               `json:"robot"`

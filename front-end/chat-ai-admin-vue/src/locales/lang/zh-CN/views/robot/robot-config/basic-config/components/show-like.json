@@ -1,1 +1,1 @@
-{"title_show_like_dislike": "显示点赞/点踩", "msg_show_like_dislike_desc": "开启后，允许用户对机器人回答结果进行点赞点踩反馈", "btn_on": "开", "btn_off": "关"}
+{"title_show_like_dislike": "显示点赞/点踩", "msg_show_like_dislike_desc": "开启后，允许用户对机器人回答结果进行点赞点踩反馈", "btn_on": "开", "btn_off": "关", "feedback_tags": "点踩标签", "feedback_tags_title": "点踩标签设置", "feedback_tags_notice": "设置点踩标签后，用户点踩时可选择标签快速反馈。最多添加20个标签，每个标签最多20个字。", "feedback_tag_add": "添加", "feedback_tag_placeholder": "请输入点踩标签", "feedback_tags_invalid": "标签不能为空、不能重复且最多20个字", "btn_confirm": "确定", "btn_cancel": "取消", "feedback_tag_delete": "删除标签"}

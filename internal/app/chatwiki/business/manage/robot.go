@@ -425,6 +425,14 @@ func SaveRobot(c *gin.Context) {
 	commonQuestionList := strings.TrimSpace(c.DefaultPostForm(`common_question_list`, `[]`))
 	thinkSwitch := strings.TrimSpace(c.DefaultPostForm(`think_switch`, `1`))
 	feedbackSwitch := strings.TrimSpace(c.DefaultPostForm(`feedback_switch`, `1`))
+	feedbackTags, hasFeedbackTags := c.GetPostForm(`feedback_tags`)
+	if hasFeedbackTags {
+		feedbackTags, err = common.NormalizeFeedbackTags(feedbackTags)
+		if err != nil {
+			common.FmtError(c, `param_invalid`, `feedback_tags`)
+			return
+		}
+	}
 	sensitiveWordsSwitch := strings.TrimSpace(c.DefaultPostForm(`sensitive_words_switch`, `0`))
 	cacaheConfig := strings.TrimSpace(c.DefaultPostForm(`cache_config`, `{"cache_switch":1,"valid_time":86400}`))
 	groupId := cast.ToInt(c.PostForm(`group_id`))
@@ -791,6 +799,9 @@ func SaveRobot(c *gin.Context) {
 	}
 	if len(unknownQuestionPrompt) > 0 {
 		data[`unknown_question_prompt`] = unknownQuestionPrompt
+	}
+	if hasFeedbackTags {
+		data[`feedback_tags`] = feedbackTags
 	}
 	promptForMiniCard := cast.ToString(data[`prompt`])
 	if id == 0 && cast.ToInt(c.PostForm(`application_type`)) == define.ApplicationTypeClaw {

@@ -17,7 +17,7 @@ const settings = [
   ['optimization', 'problem-optimization', 'enable_question_optimize optimize_question_model_mode optimize_question_use_model optimize_question_model_config_id optimize_question_dialogue_background optimize_question_enable_thinking optimize_question_reasoning_effort'],
   ['guide', 'suggested-issues', 'enable_question_guide question_guide_num question_guide_mode question_guide_prompt question_guide_workflow_key'],
   ['citations', 'jibenpeizhi', 'answer_source_switch'],
-  ['feedback', 'like-icon', 'feedback_switch']
+  ['feedback', 'like-icon', 'feedback_switch feedback_tags']
 ]
 const settingsByKey = new Map(settings.map(item => [item[0], item]))
 const applicationSettingKeys = {
@@ -31,6 +31,7 @@ const applicationLanguageFields = {
 const languageFields = settingsByKey.get('language')[2]
 const builtinMetaFields = new Set(['source', 'update_time', 'create_time', 'group'])
 const addedSwitches = ['recall_group_info_switch', 'library_multimodal_direct_reply_switch']
+const addedFields = [...addedSwitches, 'feedback_tags']
 const booleanFields = new Set('cache_switch rerank_status enable_thinking question_multiple_switch recall_neighbor_switch meta_search_switch library_qa_direct_reply_switch mixture_qa_direct_reply_switch answer_source_switch think_switch feedback_switch sensitive_words_switch enable_question_optimize optimize_question_enable_thinking enable_question_guide tips_before_answer_switch enable_common_question'.split(' ').concat(addedSwitches))
 const enums = {
   search_type: { 1: 'hybrid', 2: 'vector', 3: 'fulltext' },
@@ -119,7 +120,7 @@ function settingValue(field, value, t, snapshot, namesRecorded) {
       return [fieldName, opLabel, valText].filter(Boolean).join(' ')
     }).join('\n')
   }
-  if (['welcomes', 'unknown_question_prompt', 'common_question_list'].includes(field)) {
+  if (['welcomes', 'unknown_question_prompt', 'common_question_list', 'feedback_tags'].includes(field)) {
     const parsed = decode(value)
     if (Array.isArray(parsed)) return parsed.map(item => item?.content ?? item).join('\n')
     if (parsed && typeof parsed === 'object') return [parsed.content, ...(parsed.question || []).map(item => item?.content ?? item)].filter(Boolean).join('\n')
@@ -151,12 +152,12 @@ export function compareRobotReleases(online, historical, t, options = {}) {
     : applicationLanguageFields[appType] || languageFields
   const activeSettings = activeKeys ? activeKeys.map(key => settingsByKey.get(key)) : settings
   function configRows(fields, current, old) {
-    // Older snapshots predate these switches. Missing is not the same as disabled.
-    const visible = fields.split(' ').filter(field => field && (!addedSwitches.includes(field) || field in current || field in old))
+    // Older snapshots may not record these fields.
+    const visible = fields.split(' ').filter(field => field && (!addedFields.includes(field) || field in current || field in old))
     return visible.map(field => {
       const left = settingValue(field, current[field], t, online, namesRecorded)
       const right = online === historical ? left : settingValue(field, old[field], t, historical, namesRecorded)
-      if (addedSwitches.includes(field) && !(field in old)) {
+      if (addedFields.includes(field) && !(field in old)) {
         return diffRow(field, t(`fields.${field}`), left, t('unrecorded'), 'text', true)
       }
       const kind = field === 'robot_avatar' ? 'image' : booleanFields.has(field) ? 'switch' : 'text'

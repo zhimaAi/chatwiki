@@ -92,6 +92,7 @@
     "answer_source_switch": "Show citations",
     "think_switch": "Show reasoning",
     "feedback_switch": "Answer feedback",
+    "feedback_tags": "Dislike tags",
     "sensitive_words_switch": "Sensitive word filtering",
     "cache_switch": "Cache",
     "cache_valid_time": "Cache expiry"

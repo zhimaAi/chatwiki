@@ -331,8 +331,38 @@
   }
 }
 
+.feedback-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+
+  button {
+    max-width: 100%;
+    min-height: 32px;
+    padding: 4px 12px;
+    border: 1px solid #d8d8d8;
+    border-radius: 6px;
+    color: #222;
+    background: #fff;
+    font-size: 14px;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+
+    &[aria-pressed='true'] {
+      color: #146ef5;
+      border-color: #146ef5;
+      background: #f1f6fe;
+    }
+  }
+}
+
 .feedback-modal {
-  width: 250px;
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  overflow-y: auto;
   padding: 16px;
   flex-shrink: 0;
   border-radius: 12px;
@@ -346,11 +376,11 @@
     color: #262626;
     text-align: left;
     font-family: 'PingFang SC';
-    font-size: 14px;
+    font-size: 16px;
     font-style: normal;
-    font-weight: 400;
-    line-height: 22px;
-    margin-bottom: 4px;
+    font-weight: 600;
+    line-height: 24px;
+    margin-bottom: 12px;
   }
 
   .btn-box {
@@ -362,10 +392,10 @@
   }
 
   .model-btn {
-    width: 74px;
+    min-width: 56px;
     height: 32px;
     display: flex;
-    padding: 5px 16px;
+    padding: 5px 12px;
     justify-content: center;
     align-items: center;
     border-radius: 6px;
@@ -374,14 +404,15 @@
 
 .text-input {
   width: 100%;
-  height: 98px;
+  height: 84px;
+  box-sizing: border-box;
   display: flex;
   padding: 5px 12px;
   color: #666;
   flex-direction: column;
   align-items: flex-start;
   align-self: stretch;
-  border-radius: 2px;
+  border-radius: 6px;
   border: 1px solid var(--Neutral-5, #d9d9d9);
   background: var(--Neutral-1, #fff);
 }
@@ -973,9 +1004,25 @@
                 >
                   <div class="praise-icon"></div>
                 </div>
-                <van-popover placement="top-end" v-if="!isTrampleActive" @close="onCancel">
-                  <div ref="feedbackModal" class="feedback-modal">
+                <van-popover
+                  v-if="!isTrampleActive"
+                  :placement="feedbackPlacement"
+                  :offset="[feedbackOffset, 8]"
+                  :show-arrow="!feedbackOffset"
+                  @close="onCancel"
+                >
+                  <div class="feedback-modal" :style="{ maxHeight: feedbackMaxHeight }">
                     <div class="modal-title">{{ t('title_result_feedback') }}</div>
+                    <div v-if="robot.feedback_tags.length" class="feedback-tags">
+                      <button
+                        v-for="tag in robot.feedback_tags"
+                        :key="tag"
+                        type="button"
+                        :aria-pressed="selectedFeedbackTags.includes(tag)"
+                        :disabled="submitting"
+                        @click="toggleFeedbackTag(tag)"
+                      >{{ tag }}</button>
+                    </div>
                     <div class="content">
                       <textarea
                         class="text-input"
@@ -984,10 +1031,10 @@
                       ></textarea>
                     </div>
                     <div class="btn-box">
-                      <van-button class="model-btn cancel-btn" type="default" @click="onCancel"
+                      <van-button class="model-btn cancel-btn" type="default" :disabled="submitting" @click="onCancel"
                         >{{ t('btn_cancel') }}</van-button
                       >
-                      <van-button class="model-btn submit-btn" type="primary" @click="onSubmit"
+                      <van-button class="model-btn submit-btn" type="primary" :disabled="!canSubmit" @click="onSubmit"
                         >{{ t('btn_submit') }}</van-button
                       >
                     </div>
@@ -995,7 +1042,7 @@
                   <template #reference>
                     <div
                       v-tooltip="t('btn_dislike')"
-                      @click="handleTrample(props.msg, 4)"
+                      @click="handleTrample(props.msg, $event)"
                       class="trample-block"
                       :class="{ 'trample-active': isTrampleClick }"
                     >
@@ -1006,7 +1053,7 @@
                   <div
                     v-tooltip="t('btn_dislike')"
                     v-else
-                    @click="handleTrample(props.msg, 3)"
+                    @click="handleTrample(props.msg, $event)"
                     class="trample-block"
                     :class="{ 'trample-active': isTrampleActive }"
                   >
@@ -1030,9 +1077,25 @@
                   >
                     <div class="praise-icon"></div>
                   </div>
-                  <van-popover placement="top-end" v-if="!isTrampleActive" @close="onCancel">
-                    <div ref="feedbackModal" class="feedback-modal">
+                  <van-popover
+                    v-if="!isTrampleActive"
+                    :placement="feedbackPlacement"
+                    :offset="[feedbackOffset, 8]"
+                    :show-arrow="!feedbackOffset"
+                    @close="onCancel"
+                  >
+                    <div class="feedback-modal" :style="{ maxHeight: feedbackMaxHeight }">
                       <div class="modal-title">{{ t('title_result_feedback') }}</div>
+                      <div v-if="robot.feedback_tags.length" class="feedback-tags">
+                        <button
+                          v-for="tag in robot.feedback_tags"
+                          :key="tag"
+                          type="button"
+                          :aria-pressed="selectedFeedbackTags.includes(tag)"
+                          :disabled="submitting"
+                          @click="toggleFeedbackTag(tag)"
+                        >{{ tag }}</button>
+                      </div>
                       <div class="content">
                         <textarea
                           class="text-input"
@@ -1041,10 +1104,10 @@
                         ></textarea>
                       </div>
                       <div class="btn-box">
-                        <van-button class="model-btn cancel-btn" type="default" @click="onCancel"
+                        <van-button class="model-btn cancel-btn" type="default" :disabled="submitting" @click="onCancel"
                           >{{ t('btn_cancel') }}</van-button
                         >
-                        <van-button class="model-btn submit-btn" type="primary" @click="onSubmit"
+                        <van-button class="model-btn submit-btn" type="primary" :disabled="!canSubmit" @click="onSubmit"
                           >{{ t('btn_submit') }}</van-button
                         >
                       </div>
@@ -1052,7 +1115,7 @@
                     <template #reference>
                       <div
                         v-tooltip="t('btn_dislike')"
-                        @click="handleTrample(props.msg, 2)"
+                        @click="handleTrample(props.msg, $event)"
                         class="trample-block"
                         :class="{ 'trample-active': isTrampleClick }"
                       >
@@ -1063,7 +1126,7 @@
                   <div
                     v-else
                     v-tooltip="t('btn_dislike')"
-                    @click="handleTrample(props.msg, 1)"
+                    @click="handleTrample(props.msg, $event)"
                     class="trample-block"
                     :class="{ 'trample-active': isTrampleActive }"
                   >
@@ -1145,6 +1208,16 @@ const chatStore = useChatStore()
 const { robot, onAddFeedback, onDelFeedback, externalConfigPC } = chatStore
 
 const feedbackContent = ref('')
+const selectedFeedbackTags = ref<string[]>([])
+const submitting = ref(false)
+const canSubmit = computed(() => !submitting.value && (selectedFeedbackTags.value.length > 0 || !!feedbackContent.value.trim()))
+
+const toggleFeedbackTag = (tag: string) => {
+  const index = selectedFeedbackTags.value.indexOf(tag)
+  if (index >= 0) selectedFeedbackTags.value.splice(index, 1)
+  else selectedFeedbackTags.value.push(tag)
+}
+
 const ai_message_id = ref('')
 const customer_message_id = ref<any>('')
 
@@ -1213,7 +1286,20 @@ const handlePraise = async (item) => {
   // showToast('操作成功')
 }
 
-const handleTrample = async (item, type) => {
+const feedbackPlacement = ref<'top-end' | 'bottom-end'>('top-end')
+const feedbackOffset = ref(0)
+const feedbackMaxHeight = ref('')
+
+// Keep the right-aligned popover on screen for short replies and older messages.
+const handleTrample = async (item, event: MouseEvent) => {
+  if (!isTrampleActive.value) {
+    const { top, right, bottom } = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    const below = window.innerHeight - bottom
+    const width = Math.min(320, window.innerWidth - 24)
+    feedbackPlacement.value = top >= below ? 'top-end' : 'bottom-end'
+    feedbackOffset.value = Math.max(width + 12 - right, Math.min(0, window.innerWidth - 12 - right))
+    feedbackMaxHeight.value = Math.min(538, Math.max(top, below) - 20) + 'px'
+  }
   isTrampleClick.value = true
   if (props.prevMsg && props.prevMsg.is_customer == 1) {
     customer_message_id.value = props.prevMsg.id
@@ -1231,33 +1317,29 @@ const handleTrample = async (item, type) => {
   }
 }
 
-const onCancel = async () => {
-  const params = {
-    ai_message_id: ai_message_id.value,
-    customer_message_id: customer_message_id.value,
-    type: 2
-  }
-  await onAddFeedback(params)
-  isTrampleActive.value = true
-  // operationRef.value!.click()
-  feedbackContent.value = ''
-  isPraiseActive.value = false
-  // showToast('操作成功')
-}
+// Closing without submitting keeps the original bare dislike and discards the draft.
+const onCancel = () => saveDislike(false)
+const onSubmit = () => saveDislike(true)
 
-const onSubmit = async () => {
-  const params = {
-    ai_message_id: ai_message_id.value,
-    customer_message_id: customer_message_id.value,
-    type: 2,
-    content: feedbackContent.value
+const saveDislike = async (submit: boolean) => {
+  if (submitting.value || isTrampleActive.value || (submit && !canSubmit.value)) return
+  submitting.value = true
+  try {
+    await onAddFeedback({
+      ai_message_id: ai_message_id.value,
+      customer_message_id: customer_message_id.value,
+      type: 2,
+      content: submit ? feedbackContent.value : '',
+      tags: submit ? selectedFeedbackTags.value : []
+    })
+    isTrampleActive.value = true
+    isPraiseActive.value = false
+    feedbackContent.value = ''
+    selectedFeedbackTags.value = []
+    if (submit) showToast(t('msg_feedback_received'))
+  } finally {
+    submitting.value = false
   }
-  await onAddFeedback(params)
-  isTrampleActive.value = true
-  // operationRef.value!.click()
-  feedbackContent.value = ''
-  isPraiseActive.value = false
-  showToast(t('msg_feedback_received'))
 }
 
 // 检查是否为用户消息

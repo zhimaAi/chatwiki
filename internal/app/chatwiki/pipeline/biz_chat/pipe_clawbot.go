@@ -329,7 +329,7 @@ func doApplicationTypeClaw(in *ChatInParam, out *ChatOutParam, replyOnError bool
 			ToolsNodeConfig: compose.ToolsNodeConfig{
 				Tools:               tools,
 				ExecuteSequentially: true,
-				ToolCallMiddlewares: []compose.ToolMiddleware{manualTools},
+				ToolCallMiddlewares: []compose.ToolMiddleware{manualTools, clawbotToolArguments(in.params.Lang, out, workFlowFuncCall)},
 			},
 		},
 		MaxIteration:           20,

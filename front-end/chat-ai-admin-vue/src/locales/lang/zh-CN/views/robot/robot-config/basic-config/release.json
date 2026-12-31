@@ -92,6 +92,7 @@
     "answer_source_switch": "显示引用来源",
     "think_switch": "显示推理过程",
     "feedback_switch": "问答反馈",
+    "feedback_tags": "点踩标签",
     "sensitive_words_switch": "敏感词",
     "cache_switch": "缓存开关",
     "cache_valid_time": "缓存有效期"
