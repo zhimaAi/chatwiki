@@ -73,6 +73,19 @@
 }
 .detail-state { display: flex; flex: 1; align-items: center; justify-content: center; flex-direction: column; gap: 16px; padding: 24px; }
 .feedback-history { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.feedback-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+  .ant-tag {
+    max-width: 100%;
+    margin: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & + p { margin-top: 8px; }
+}
 .load-more { display: flex; justify-content: center; }
 @media (max-width: 640px) {
   :global(.feedbacks-log-alert .ant-drawer-body) { flex-direction: column; }
@@ -102,6 +115,9 @@
         </div>
         <div class="feedbacks-log-item">
           <div class="item-type"><svg-icon style="color: #2475FC;" :name="feedbacksLog.type == '1' ? 'like-active' : 'dislike-active'" />{{ feedbacksLog.type == '1' ? t('label_like') : t('label_dislike') }}</div>
+          <div v-if="feedbacksLog.tags && feedbacksLog.tags.length" class="feedback-tag-list">
+            <a-tag v-for="tag in feedbacksLog.tags" :key="tag" color="blue">{{ tag }}</a-tag>
+          </div>
           <p v-if="feedbacksLog.content">{{ feedbacksLog.content }}</p>
         </div>
       </div>
@@ -252,6 +268,7 @@ async function loadDetail() {
     feedbacksLog.value = {
       ...info.data,
       robot: parseJson(info.data.robot, {}),
+      tags: parseJson(info.data.tags, []),
       quotes: parseJson(info.data.quotes, [])
     }
     messages.value = formatMessages(history.data.list)

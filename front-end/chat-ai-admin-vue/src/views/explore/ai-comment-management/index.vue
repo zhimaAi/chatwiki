@@ -73,11 +73,13 @@ import { ExclamationCircleFilled } from '@ant-design/icons-vue'
 import { useI18n } from '@/hooks/web/useI18n'
 
 const route = useRoute()
+const routeName = computed(() => route.meta.legacyFunctionName || route.name)
 const router = useRouter()
+const ruleId = computed(() => route.meta.robotFunction ? route.query.rule_id : route.query.id)
 const { t } = useI18n('views.explore.ai-comment-management.index')
-const isCreateCustomRule = computed(() => route.name === 'exploreAiCommentManagementCreateCustomRule')
-const isCopyCustomRule = computed(() => route.name === 'exploreAiCommentManagementCreateCustomRule' && route.query.copy === '1')
-const isEditCustomRule = computed(() => route.name === 'exploreAiCommentManagementCreateCustomRule' && route.query.id)
+const isCreateCustomRule = computed(() => routeName.value === 'exploreAiCommentManagementCreateCustomRule')
+const isCopyCustomRule = computed(() => routeName.value === 'exploreAiCommentManagementCreateCustomRule' && route.query.copy === '1')
+const isEditCustomRule = computed(() => routeName.value === 'exploreAiCommentManagementCreateCustomRule' && ruleId.value)
 
 const segmentedOptions = [
   { label: t('segmented_default_rule'), value: 'default-rule' },
@@ -86,8 +88,8 @@ const segmentedOptions = [
 ]
 
 const getActiveByRoute = () => {
-  if (route.name === 'exploreAiCommentManagementCustomRule') return 'custom-rule'
-  if (route.name === 'exploreAiCommentManagementCommentProcessingRecord') return 'comment-processing-record'
+  if (routeName.value === 'exploreAiCommentManagementCustomRule') return 'custom-rule'
+  if (routeName.value === 'exploreAiCommentManagementCommentProcessingRecord') return 'comment-processing-record'
   return 'default-rule'
 }
 
@@ -101,6 +103,7 @@ const goBack = () => {
 }
 
 const goToArticleGroupSend = () => {
+  if (route.meta.robotFunction) return router.push('/explore/index/article-group-send')
   const url = router.resolve({ path: '/explore/index/article-group-send' })
   window.open(url.href, '_blank')
 }
@@ -151,7 +154,7 @@ const onAbilitySwitchChange = (checked) => {
 }
 
 watch(
-  () => route.name,
+  routeName,
   () => {
     activeKey.value = getActiveByRoute()
   }
@@ -167,7 +170,7 @@ const handleChangeTab = (val) => {
 }
 
 onMounted(() => {
-  if (route.name === 'exploreAiCommentManagement') {
+  if (routeName.value === 'exploreAiCommentManagement') {
     router.replace('/explore/index/ai-comment-management/default-rule')
   }
   initAbilitySwitch()
@@ -176,6 +179,10 @@ onMounted(() => {
 
 const goEnableBatchSend = async () => {
   applyDontRemindIfChecked()
+  if (route.meta.robotFunction) {
+    bannerTipOpen.value = false
+    return goToArticleGroupSend()
+  }
   const url = router.resolve({ path: '/explore/index'})
   window.open(url.href, '_blank')
 }

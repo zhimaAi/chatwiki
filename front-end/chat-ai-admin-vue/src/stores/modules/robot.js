@@ -132,6 +132,7 @@ export const useRobotStore = defineStore('robot', () => {
     common_question_list: [],
     answer_source_switch: 'false',
     feedback_switch: 1,
+    feedback_tags: '[]',
     application_type: 0,
     sensitive_words_switch: 0,
     question_multiple_switch: 0,
@@ -281,6 +282,7 @@ export const useRobotStore = defineStore('robot', () => {
     robotInfo.common_question_list = data.common_question_list
     robotInfo.answer_source_switch = data.answer_source_switch
     robotInfo.feedback_switch = +data.feedback_switch
+    robotInfo.feedback_tags = data.feedback_tags || '[]'
     robotInfo.application_type = data.application_type
     robotInfo.sensitive_words_switch = +data.sensitive_words_switch
     robotInfo.question_guide_num = +data.question_guide_num

@@ -189,13 +189,15 @@ import { message } from 'ant-design-vue'
 import ModelSelect from '@/components/model-select/model-select.vue'
 import { getCommentRuleInfo, getBatchSendTaskList, saveCommentRule } from '@/api/robot'
 import { useI18n } from '@/hooks/web/useI18n'
+import { pickCustomerServiceRobotQuery } from '@/views/customer-service/navigation'
 
 const route = useRoute()
+const routeName = computed(() => route.meta.legacyFunctionName || route.name)
 const router = useRouter()
+const ruleId = computed(() => route.meta.robotFunction ? route.query.rule_id : route.query.id)
 const { t } = useI18n('views.explore.ai-comment-management.create-custom-rule')
-// const isCreateCustomRule = computed(() => route.name === 'exploreAiCommentManagementCreateCustomRule')
-const isCopyCustomRule = computed(() => route.name === 'exploreAiCommentManagementCreateCustomRule' && route.query.copy === '1')
-const isEditCustomRule = computed(() => route.name === 'exploreAiCommentManagementCreateCustomRule' && route.query.id)
+const isCopyCustomRule = computed(() => routeName.value === 'exploreAiCommentManagementCreateCustomRule' && route.query.copy === '1')
+const isEditCustomRule = computed(() => routeName.value === 'exploreAiCommentManagementCreateCustomRule' && ruleId.value)
 
 const ruleForm = reactive({
   rule_name: '',
@@ -317,7 +319,7 @@ const onTaskTableChange = (pagination) => {
 const loadDefaultRule = () => {
   const params = {}
   if (isCopyCustomRule.value || isEditCustomRule.value) {
-    params.id = route.query.id
+    params.id = ruleId.value
   }
   getCommentRuleInfo(params).then((res) => {
     const item = res?.data || null
@@ -432,13 +434,20 @@ const onSave = () => {
     }),
   }
   if (isEditCustomRule.value && !isCopyCustomRule.value) {
-    payload.id = route.query.id
+    payload.id = ruleId.value
+  }
+  const origin = route.fullPath
+  const destination = route.meta.robotFunction && {
+    path: route.meta.functionBack,
+    query: pickCustomerServiceRobotQuery(route.query)
   }
   saveCommentRule(payload).then(() => {
     message.success(t('save_success'))
+    if (destination && route.fullPath === origin) {
+      return router.replace(destination)
+    }
   })
-  // 返回
-  router.back()
+  if (!destination) router.back()
 }
 
 onMounted(() => {

@@ -86,7 +86,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
 import { getSpecifyAbilityConfig, saveUserAbility } from '@/api/explore'
@@ -96,6 +96,7 @@ import ListEmpty from '@/views/robot/robot-config/function-center/components/lis
 import { useI18n } from '@/hooks/web/useI18n'
 
 const route = useRoute()
+const routeName = computed(() => route.meta.legacyFunctionName || route.name)
 const router = useRouter()
 const { t } = useI18n('views.explore.article-group-send.index')
 
@@ -105,7 +106,7 @@ const segmentedOptions = [
 ]
 
 const getActiveByRoute = () => {
-  if (route.name === 'exploreArticleGroupSendDraftBox') return 'draft-box'
+  if (routeName.value === 'exploreArticleGroupSendDraftBox') return 'draft-box'
   return 'group-send'
 }
 
@@ -167,7 +168,7 @@ const onAbilitySwitchChange = (checked) => {
 }
 
 watch(
-  () => route.name,
+  routeName,
   () => {
     activeKey.value = getActiveByRoute()
   }
@@ -182,12 +183,12 @@ const handleChangeTab = (val) => {
 }
 
 onMounted(() => {
-  if (route.name === 'exploreArticleGroupSend') {
+  if (routeName.value === 'exploreArticleGroupSend') {
     router.replace('/explore/index/article-group-send/group-send')
   }
   loadApps()
   initAbilitySwitch()
-  initAiCommentSwitch()
+  if (!route.meta.robotFunction) initAiCommentSwitch()
 })
 
 onUnmounted(() => { window.removeEventListener('resize', calcVisibleCount) })

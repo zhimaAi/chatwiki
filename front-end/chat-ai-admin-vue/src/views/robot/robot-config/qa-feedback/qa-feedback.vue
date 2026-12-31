@@ -65,9 +65,10 @@
         </a-table-column>
         <a-table-column :title="t('table_column_feedback_content')" data-index="content" width="264px">
           <template #default="{ record }">
-            <div class="item-content">
-              {{ record.content }}
+            <div v-if="record.tags.length" class="feedback-tag-list">
+              <a-tag v-for="tag in record.tags" :key="tag" color="blue">{{ tag }}</a-tag>
             </div>
+            <div v-if="record.content" class="item-content">{{ record.content }}</div>
           </template>
         </a-table-column>
         <a-table-column :title="t('table_column_time')" data-index="create_time" width="200px">
@@ -188,8 +189,9 @@ const getData = () => {
   run(() => getFeedbackList(parmas), (res) => {
     let lists = res.data.list
     lists.forEach((item) => {
+      item.tags = JSON.parse(item.tags || '[]')
       item.create_time = item.create_time > 0 ? dayjs(item.create_time * 1000).format('YYYY-MM-DD HH:mm') : '--'
-      item.content = item.content ? item.content : '--'
+      if (!item.content && !item.tags.length) item.content = '--'
     })
     tableData.value = lists
     requestParams.total = +res.data.total
@@ -288,6 +290,17 @@ watch(() => props.robotId || route.query.id, (robotId) => {
       align-items: center;
     }
 
+    .feedback-tag-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      .ant-tag {
+        max-width: 100%;
+        margin: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+    }
     .item-content {
       display: -webkit-box;
       -webkit-box-orient: vertical;

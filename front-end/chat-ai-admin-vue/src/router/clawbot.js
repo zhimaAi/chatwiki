@@ -4,7 +4,7 @@ import { getCustomerServiceAgentPage } from '@/views/customer-service/navigation
 // 仅新版 Agent 的菜单会进入这些路由；直接复用客服业务组件，不复制页面。
 const customerAgentRoutes = customerServiceRoutes.children
   .filter(page => ['session-record', 'web-app', 'other-channels', 'basic-settings', 'function-center', 'analytics'].includes(page.path))
-  .map(page => ({ ...page, name: getCustomerServiceAgentPage(page.path).routeName }))
+  .map(page => ({ ...page, children: undefined, name: getCustomerServiceAgentPage(page.path).routeName }))
 
 export default {
   path: '/clawbot',

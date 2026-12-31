@@ -4,8 +4,8 @@
       <div>{{ t('title_app_charging') }}
         <a-switch :checked="switchStatus" :checked-children="t('switch_on')" :un-checked-children="t('switch_off')" @change="switchChange"/>
       </div>
-      <router-link :to="{path: '/robot/ability/payment-guide', query: route.query}">
-        <a class="link">{{ t('link_view_feature_intro') }}</a>
+      <router-link v-if="!inFunctionCenter || !loading" class="link" :to="{ name: guideName, query: route.query, state: guideLinkState }">
+        {{ t('link_view_feature_intro') }}
       </router-link>
     </div>
     <div class="tab-box">
@@ -35,6 +35,9 @@ const { t } = useI18n('views.robot.robot-config.payment.index')
 
 const route = useRoute()
 const router = useRouter()
+const inFunctionCenter = route.meta.robotFunction === 'payment'
+const guideName = inFunctionCenter ? 'customerFunction-appChargingGuide' : 'appChargingGuide'
+const guideLinkState = inFunctionCenter ? { paymentGuideFromSettings: true } : undefined
 const robotStore = useRobotStore()
 const switchStatus = computed(() => robotStore.paymentSwitchStatus === '1')
 //const aiReplyStatus = computed(() => robotStore.paymentAiReplyStatus === '1')
@@ -64,16 +67,20 @@ onMounted(() => {
 
 function loadConfig() {
   loading.value = true
-  getPaymentSetting({robot_id: route.query.id}).then(res => {
-    let data = res?.data || {}
-    if (!data || !Object.keys(data).length && !route.query.form_guide) {
-      router.push({
-        path: '/robot/ability/payment-guide',
-        query: route.query
-      })
-    } else {
-      updateConfig(data)
+  const history = router.options.history
+  const sourceLocation = history.location
+  const source = router.currentRoute.value
+  getPaymentSetting({robot_id: source.query.id}).then(res => {
+    // Browser history updates before the current route on back navigation.
+    if (inFunctionCenter && (history.location !== sourceLocation || router.currentRoute.value !== source)) return
+    const data = res?.data || {}
+    if (!Object.keys(data).length && !route.query.form_guide) {
+      const guide = { name: guideName, query: route.query }
+      return inFunctionCenter
+        ? router.replace({ ...guide, state: { paymentGuideFromSettings: false } })
+        : router.push(guide)
     }
+    updateConfig(data)
   }).finally(() => {
     loading.value = false
   })

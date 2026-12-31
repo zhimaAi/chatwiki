@@ -3,6 +3,7 @@ import {
   getCustomerServicePage,
   pickCustomerServiceRobotQuery
 } from '@/views/customer-service/navigation'
+import { robotFunctionRoutes } from './robot-function-center'
 
 const redirectToSessionRecord = (to) => ({
   name: getCustomerServicePage(CUSTOMER_SERVICE_DEFAULT_MENU_KEY).routeName,
@@ -80,6 +81,7 @@ export default {
       path: 'function-center',
       name: 'customerServiceFunctionCenter',
       component: () => import('@/views/customer-service/function-center/index.vue'),
+      children: robotFunctionRoutes,
       meta: {
         title: 'routes.basic.function_center',
         customerServiceMenuKey: 'function-center',

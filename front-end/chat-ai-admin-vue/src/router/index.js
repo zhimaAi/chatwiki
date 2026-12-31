@@ -18,6 +18,7 @@ import guide from './guide'
 import workbench from './workbench'
 import clawbot from './clawbot'
 import customerService from './customer-service'
+import { redirectRobotFunctionNavigation } from './robot-function-center'
 import SetToken from '../views/set-token/index.vue'
 
 const routes = [
@@ -110,5 +111,7 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes: routes
 })
+
+router.beforeEach(redirectRobotFunctionNavigation)
 
 export default router

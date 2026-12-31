@@ -1,29 +1,33 @@
 <template>
   <header class="customer-page-header">
     <div class="header-heading">
-      <button v-if="back" type="button" class="back-button" :aria-label="backLabel" @click="emit('back')"><ArrowLeftOutlined /></button>
+      <button v-if="back" ref="backButton" type="button" class="back-button" :aria-label="backLabel" @click="emit('back')"><ArrowLeftOutlined /></button>
       <h1 :title="title">{{ title }}</h1>
       <div v-if="$slots.default" class="header-status"><slot /></div>
     </div>
-    <div v-if="tabs.length" class="page-tabs" role="tablist" :aria-label="title">
-      <button v-for="tab in tabs" :key="tab.key" :ref="element => setTabElement(tab.key, element)" type="button" role="tab" :class="{ active: activeKey === tab.key }" :aria-selected="activeKey === tab.key" :disabled="tab.disabled" :tabindex="tab.key === focusKey ? 0 : -1" @click="selectTab(tab)" @keydown="onTabKeydown($event, tab)">{{ tab.label }}</button>
+    <div v-if="tabs.length" class="page-tabs" :class="{ 'segmented-tabs': segmented }" role="tablist" :aria-label="tabLabel || title">
+      <button v-for="tab in tabs" :id="tab.id" :key="tab.key" :ref="element => setTabElement(tab.key, element)" type="button" role="tab" :class="{ active: activeKey === tab.key }" :aria-selected="activeKey === tab.key" :disabled="tab.disabled" :tabindex="tab.key === focusKey ? 0 : -1" @click="selectTab(tab)" @keydown="onTabKeydown($event, tab)">{{ tab.label }}</button>
     </div>
     <div v-if="$slots.extra" class="header-extra"><slot name="extra" /></div>
   </header>
 </template>
 
 <script setup>
-import { computed, nextTick } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ArrowLeftOutlined } from '@ant-design/icons-vue'
 
 const props = defineProps({
   title: { type: String, required: true },
   tabs: { type: Array, default: () => [] },
+  tabLabel: { type: String, default: '' },
+  segmented: { type: Boolean, default: false },
   activeKey: { type: [String, Number], default: '' },
   back: { type: Boolean, default: false },
   backLabel: { type: String, default: '返回' }
 })
 const emit = defineEmits(['update:activeKey', 'change', 'back'])
+const backButton = ref(null)
+defineExpose({ focusBack: () => backButton.value?.focus() })
 const enabledTabs = computed(() => props.tabs.filter(tab => !tab.disabled))
 const focusKey = computed(() => enabledTabs.value.some(tab => tab.key === props.activeKey) ? props.activeKey : enabledTabs.value[0]?.key)
 const tabElements = new Map()
@@ -66,5 +70,13 @@ h1 { min-width: 0; margin: 0; overflow: hidden; color: #080808; font-size: 18px;
 .page-tabs button:hover:not(:disabled) { color: #146ef5; }
 .page-tabs button:focus-visible { color: #146ef5; background: #f1f6fe; box-shadow: inset 0 -2px #146ef5; }
 .page-tabs button:disabled { color: #ababab; cursor: not-allowed; }
-@media (max-width: 500px) { .customer-page-header { gap: 16px; padding: 0 16px; } .page-tabs { gap: 16px; } }
+.segmented-tabs { flex: 0 1 auto; align-self: center; gap: 4px; max-width: 100%; padding: 3px; border-radius: 10px; background: #f2f3f5; }
+.segmented-tabs button { height: 32px; padding: 0 16px; border: 1px solid transparent; border-radius: 8px; }
+.segmented-tabs button[aria-selected="true"] { border-color: #dce5f5; background: #fff; box-shadow: none; }
+.segmented-tabs button:focus-visible { outline: 2px solid #146ef5; outline-offset: -2px; }
+@media (max-width: 500px) {
+  .customer-page-header { gap: 16px; padding: 0 16px; }
+  .page-tabs { gap: 16px; }
+  .segmented-tabs { gap: 4px; }
+}
 </style>

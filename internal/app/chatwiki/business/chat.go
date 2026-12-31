@@ -122,7 +122,7 @@ func ChatMessage(c *gin.Context) {
 		Alias(`m`).
 		Join(`message_feedback f`, `m.id=f.ai_message_id`, `left`).
 		Where(`m.openid`, chatBaseParam.Openid).Where(`m.robot_id`, chatBaseParam.Robot[`id`]).
-		Field(`m.*,case when f.type=1 then 1 when f.type=2 then 2 else 0 end as feedback_type`)
+		Field(`m.*,case when f.type=1 then 1 when f.type=2 then 2 else 0 end as feedback_type,f.tags`)
 	if dialogueId > 0 {
 		m.Where(`m.dialogue_id`, cast.ToString(dialogueId))
 	}
@@ -159,6 +159,15 @@ func AddChatMessageFeedback(c *gin.Context) {
 		return
 	}
 
+	if !cast.ToBool(chatBaseParam.Robot[`feedback_switch`]) {
+		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
+		return
+	}
+	tagsJson, err := common.SelectedFeedbackTags(c.DefaultPostForm(`tags`, `[]`), chatBaseParam.Robot[`feedback_tags`], _type == 2)
+	if err != nil {
+		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_invalid`, `tags`))))
+		return
+	}
 	lockKey := define.LockPreKey + `SaveMessageFeedback` + cast.ToString(aiMessageId)
 	if !lib_redis.AddLock(define.Redis, lockKey, time.Second*5) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `op_lock`))))
@@ -174,7 +183,8 @@ func AddChatMessageFeedback(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
 		return
 	}
-	if len(aiMessage) == 0 {
+	if len(aiMessage) == 0 || aiMessage[`openid`] != chatBaseParam.Openid || aiMessage[`robot_id`] != chatBaseParam.Robot[`id`] ||
+		aiMessage[`admin_user_id`] != cast.ToString(chatBaseParam.AdminUserId) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
 		return
 	}
@@ -184,12 +194,15 @@ func AddChatMessageFeedback(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
 		return
 	}
-	if len(customerMessage) == 0 {
+	if len(customerMessage) == 0 || customerMessage[`openid`] != aiMessage[`openid`] || customerMessage[`robot_id`] != aiMessage[`robot_id`] ||
+		customerMessage[`admin_user_id`] != aiMessage[`admin_user_id`] || customerMessage[`dialogue_id`] != aiMessage[`dialogue_id`] ||
+		customerMessage[`session_id`] != aiMessage[`session_id`] || customerMessageId >= aiMessageId {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
 		return
 	}
 	row, err := msql.Model(`message_feedback`, define.Postgres).
 		Where(`admin_user_id`, cast.ToString(chatBaseParam.AdminUserId)).
+		Where(`robot_id`, chatBaseParam.Robot[`id`]).
 		Where(`ai_message_id`, cast.ToString(aiMessageId)).
 		Find()
 	if err != nil {
@@ -202,7 +215,8 @@ func AddChatMessageFeedback(c *gin.Context) {
 			c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `status_exception`))))
 			return
 		} else {
-			_, err = msql.Model(`message_feedback`, define.Postgres).Where(`id`, row[`id`]).Delete()
+			_, err = msql.Model(`message_feedback`, define.Postgres).Where(`id`, row[`id`]).
+				Where(`admin_user_id`, aiMessage[`admin_user_id`]).Where(`robot_id`, aiMessage[`robot_id`]).Delete()
 			if err != nil {
 				logs.Error(err.Error())
 				c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
@@ -235,6 +249,7 @@ func AddChatMessageFeedback(c *gin.Context) {
 		`type`:                _type,
 		`robot`:               robotJson,
 		`content`:             content,
+		`tags`:                tagsJson,
 		`create_time`:         tool.Time2Int(),
 		`update_time`:         tool.Time2Int(),
 	})
@@ -263,12 +278,14 @@ func DelChatMessageFeedback(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `sys_err`))))
 		return
 	}
-	if len(message) == 0 {
+	if len(message) == 0 || message[`openid`] != chatBaseParam.Openid || message[`robot_id`] != chatBaseParam.Robot[`id`] ||
+		message[`admin_user_id`] != cast.ToString(chatBaseParam.AdminUserId) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `no_data`))))
 		return
 	}
 	exists, err := msql.Model(`message_feedback`, define.Postgres).
 		Where(`admin_user_id`, cast.ToString(chatBaseParam.AdminUserId)).
+		Where(`robot_id`, chatBaseParam.Robot[`id`]).
 		Where(`ai_message_id`, cast.ToString(aiMessageId)).
 		Count()
 	if err != nil {

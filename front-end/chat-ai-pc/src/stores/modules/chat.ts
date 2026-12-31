@@ -124,6 +124,7 @@ export interface Robot {
   app_id: number,
   is_sending: boolean,
   feedback_switch: boolean,
+  feedback_tags: string[]
   question_multiple_switch: number,
   chat_type: any
   answer_source_switch: boolean
@@ -233,6 +234,7 @@ export const useChatStore = defineStore('chat', () => {
     app_id: -2, // webapp:-1,嵌入网站:-2
     is_sending: false, // 是否在发送中
     feedback_switch: false,
+    feedback_tags: [],
     question_multiple_switch: 0,
     chat_type: '',
     answer_source_switch: false,
@@ -397,6 +399,7 @@ export const useChatStore = defineStore('chat', () => {
       robot.library_ids = robotInfo.library_ids
       robot.yunpc_fast_command_switch = robotInfo.yunpc_fast_command_switch
       robot.feedback_switch = robotInfo.feedback_switch == '1';
+      robot.feedback_tags = JSON.parse(robotInfo.feedback_tags || '[]');
       robot.question_multiple_switch = robotInfo.question_multiple_switch;
 
       robot.chat_type = robotInfo.chat_type;
@@ -1413,7 +1416,8 @@ export const useChatStore = defineStore('chat', () => {
       ai_message_id: data.ai_message_id,
       customer_message_id: data.customer_message_id,
       type: data.type,
-      content: data.content
+      content: data.content,
+      tags: JSON.stringify(data.tags || [])
     }
 
     const res = await addFeedback(params)

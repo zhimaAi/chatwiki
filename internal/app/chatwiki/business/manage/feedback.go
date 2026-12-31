@@ -83,6 +83,10 @@ func GetMessageFeedbackList(c *gin.Context) {
 		c.String(http.StatusOK, lib_web.FmtJson(nil, errors.New(i18n.Show(common.GetLang(c), `param_lack`))))
 		return
 	}
+	if !common.CheckOperateRights(userId, getLoginUserId(c), define.IdentityTypeUser, robotId, define.ObjectTypeRobot, define.PermissionQueryRights, common.GetLang(c)) {
+		common.FmtError(c, `query_no_permission`)
+		return
+	}
 	_type := cast.ToInt(c.Query(`type`))
 	startDate := strings.TrimSpace(c.Query(`start_date`))
 	endDate := strings.TrimSpace(c.Query(`end_date`))
